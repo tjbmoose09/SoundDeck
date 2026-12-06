@@ -1,4 +1,4 @@
-"""Build the three SoundDeck release archives from an explicit runtime file list."""
+"""Build the Linux and Windows SoundDeck release archives."""
 from pathlib import Path
 import argparse
 import hashlib
@@ -7,7 +7,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMON = """README.md requirements.txt dsp.py streams.py studio.py platform_audio.py music.py server.py""".split()
-UNIX = """open_deck.py install.sh scripts/install_unix.py unix_streams.py unix_media.py linux_audio.py mac_audio.py mac_browser.js""".split()
+LINUX = """open_deck.py install.sh scripts/install_unix.py unix_streams.py unix_media.py linux_audio.py""".split()
 WINDOWS = """audio.py media.py launch.pyw SoundDeck.ico Install-Windows.ps1 Install-Startup.ps1""".split()
 
 
@@ -18,7 +18,7 @@ def assets(folder):
 def build(out, version):
     out.mkdir(parents=True, exist_ok=True)
     hashes = []
-    for platform in ("windows-x64", "macos", "linux"):
+    for platform in ("linux", "windows-x64"):
         files = COMMON + assets("web")
         if platform == "windows-x64":
             files += WINDOWS + assets("desktop") + assets("notices")
@@ -27,7 +27,7 @@ def build(out, version):
                 for name in sorted(files):
                     archive.write(ROOT/name, "SoundDeck/"+name)
         else:
-            files += UNIX
+            files += LINUX
             path = out/f"SoundDeck-{version}-{platform}.tar.gz"
             with tarfile.open(path, "w:gz") as archive:
                 for name in sorted(files):
@@ -46,6 +46,6 @@ def build(out, version):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT/"dist")
-    parser.add_argument("--version", default="1.0.0")
+    parser.add_argument("--version", default="1.0.1")
     args = parser.parse_args()
     build(args.out, args.version)

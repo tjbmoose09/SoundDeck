@@ -99,6 +99,9 @@ def catalog(provider, query):
 
 def bridge(*args, timeout=8):
     if sys.platform != "win32":
+        if sys.platform.startswith("linux") and args[0] == "list":
+            from unix_media import provider_players
+            return "\n".join(dict.fromkeys(row[0] for row in provider_players()))
         if sys.platform == "darwin" and args[0] in ("list", "reuse"):
             out = subprocess.run(["osascript", "-l", "JavaScript", str(HELPER.parent.parent/"mac_browser.js"), *args],
                                  capture_output=True, text=True, timeout=timeout, check=True).stdout.strip()
@@ -253,6 +256,21 @@ class Music:
         url = row["url"]
         result = "Could not open the track. Try again from the Music tab."
         try:
+            if sys.platform.startswith("linux"):
+                from unix_media import open_track
+                player = open_track(row["provider"], url)
+                if player:
+                    name, playing = player
+                    result = ("Playing" if playing else "Opened") + " “" + row["title"] + "” in " + name + "."
+                else:
+                    browser = subprocess.Popen(["xdg-open", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    try:
+                        if browser.wait(timeout=1.5) != 0:
+                            raise OSError("The desktop URL handler failed.")
+                    except subprocess.TimeoutExpired:
+                        pass  # Some desktop handlers stay open for the life of the browser.
+                    result = "Sent “" + row["title"] + "” to your default browser. If playback is paused, press Play on the provider page."
+                return
             try:
                 target = bridge("reuse", row["provider"], url, timeout=10)
             except (OSError, subprocess.SubprocessError):
@@ -284,7 +302,7 @@ class Music:
             else:
                 result = "Opened “" + row["title"] + "” in " + where + ". If playback is paused, press Play on the provider page."
         except OSError:
-            logging.warning("Windows could not open the music provider")
+            logging.warning("The desktop could not open the music provider")
         finally:
             with self.player_lock:
                 self.job.update(pending=False, message=result)

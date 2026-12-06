@@ -34,6 +34,8 @@ def main():
     parser.add_argument("--lan", metavar="IP/PREFIX", help="allow paired phones on this private IPv4 subnet")
     args = parser.parse_args()
     mac = sys.platform == "darwin"
+    if mac and not (ROOT/"mac_audio.py").exists():
+        parser.error("This is the Linux distribution. The archived macOS preview is in the v1.0.0 release.")
     if not mac and sys.platform != "linux":
         parser.error("Use Install-Windows.ps1 on Windows.")
     if sys.version_info < (3, 12):
@@ -51,7 +53,10 @@ def main():
     data = home/"Library/Application Support/SoundDeck" if mac else Path(os.getenv("XDG_DATA_HOME",home/".local/share"))/"sounddeck"
     app = data/"app"
     app.mkdir(mode=0o700, parents=True, exist_ok=True)
-    for src in [*ROOT.glob("*.py"), ROOT/"requirements.txt", ROOT/"mac_browser.js"]:
+    source_files = [*ROOT.glob("*.py"), ROOT/"requirements.txt"]
+    if mac:
+        source_files.append(ROOT/"mac_browser.js")
+    for src in source_files:
         shutil.copy2(src, app/src.name)
     shutil.copytree(ROOT/"web", app/"web", dirs_exist_ok=True)
     python = data/"venv/bin/python"

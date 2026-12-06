@@ -9,7 +9,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        include:
+          - {os: ubuntu-latest, audio: pipewire}
+          - {os: ubuntu-latest, audio: pulseaudio}
+          - {os: windows-latest, audio: wasapi}
+    name: Install and test ${{ matrix.audio }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     steps:
@@ -21,28 +25,33 @@ jobs:
         run: python scripts/package.py
       - name: Install Linux audio utilities
         if: runner.os == 'Linux'
+        env:
+          ENGINE: ${{ matrix.audio }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y pulseaudio pulseaudio-utils playerctl xdg-utils
-          pulseaudio --start --exit-idle-time=-1
+          sudo apt-get install -y pulseaudio-utils playerctl xdg-utils python3-dbus python3-gi dbus-daemon
+          if [ "$ENGINE" = pipewire ]; then
+            sudo apt-get install -y pipewire pipewire-pulse wireplumber
+          else
+            sudo apt-get install -y pulseaudio
+            pulseaudio --start --exit-idle-time=-1
+          fi
       - name: Install Linux release and test live routing
         if: runner.os == 'Linux'
+        env:
+          ENGINE: ${{ matrix.audio }}
         run: |
           tar -xzf dist/*-linux.tar.gz -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/SoundDeck/install.sh" --no-start
           app="$HOME/.local/share/sounddeck"
           test -f "$HOME/.config/autostart/SoundDeck.desktop"
-          "$app/venv/bin/python" tests/smoke.py "$app/app"
-          "$app/venv/bin/python" tests/pulse_route.py "$app/app"
-      - name: Install macOS release and exercise Core Audio
-        if: runner.os == 'macOS'
-        run: |
-          tar -xzf dist/*-macos.tar.gz -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/SoundDeck/install.sh" --no-start
-          app="$HOME/Library/Application Support/SoundDeck"
-          plutil -lint "$HOME/Library/LaunchAgents/io.github.sounddeck.controller.plist" "$HOME/Applications/SoundDeck.app/Contents/Info.plist"
-          "$app/venv/bin/python" tests/smoke.py "$app/app"
-          "$app/venv/bin/python" -c 'import sounddevice as sd; print("Core Audio host APIs:", [h["name"] for h in sd.query_hostapis()])'
+          dbus-run-session -- "$app/venv/bin/python" tests/mpris.py "$app/app"
+          if [ "$ENGINE" = pipewire ]; then
+            dbus-run-session -- sh tests/pipewire.sh "$app/venv/bin/python" "$app/app"
+          else
+            "$app/venv/bin/python" tests/smoke.py "$app/app"
+            "$app/venv/bin/python" tests/pulse_route.py "$app/app"
+          fi
       - name: Install Windows release and test the service
         if: runner.os == 'Windows'
         shell: pwsh
