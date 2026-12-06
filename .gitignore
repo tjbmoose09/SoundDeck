@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+*.sqlite3*
+pairing-key.txt
+studio.json
+playback-route.json
+server.log*
+.DS_Store
+DesktopProfile/

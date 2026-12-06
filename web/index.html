@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111416">
+  <meta name="description" content="Control your desktop speakers and microphone from your browser.">
+  <title>SoundDeck · Desktop Audio</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon-192.png" type="image/png">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/music.css">
+  <script defer src="/app.js"></script>
+  <script defer src="/studio.js"></script>
+  <script defer src="/music.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <div class="brand">
+        <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <div><h1>SoundDeck</h1><p>Desktop audio controller</p></div>
+      </div>
+      <div class="tools">
+        <span class="status" id="status" role="status"><i></i><span>Connecting</span></span>
+        <button class="secondary" id="pair-button" type="button" hidden>Phone access</button>
+        <button class="secondary" id="forget-button" type="button" hidden>Unpair</button>
+      </div>
+    </header>
+
+    <p id="notice" class="notice" role="status" hidden></p>
+    <nav class="deck-nav" aria-label="SoundDeck views">
+      <button type="button" id="show-studio" aria-pressed="true" aria-controls="studio">Sound studio</button>
+      <button type="button" id="show-mixer" aria-pressed="false" aria-controls="mixer">Mixer &amp; media</button>
+      <button type="button" id="show-music" aria-pressed="false" aria-controls="music">Music</button>
+    </nav>
+    <section id="studio" aria-label="Sound studio">
+      <div class="studio-card scope-card">
+        <div class="instrument-head"><div><h2>Output spectrum</h2><p id="scope-source">Connecting to system playback…</p></div>
+          <div class="scope-indicator"><i></i><span id="scope-status">Starting</span></div></div>
+        <canvas id="spectrum" class="plot" aria-label="Live output spectrum, 25 Hz to 20 kHz, in dBFS"></canvas>
+        <div class="graph-foot"><span>Frequency · Hz</span><span id="peak-label">Peak — dBFS</span></div>
+      </div>
+      <div class="studio-card eq-card">
+        <div class="instrument-head"><div><h2>Equalizer</h2><p id="eq-description">Drag a point to shape the response.</p></div>
+          <button type="button" id="eq-switch" class="eq-switch" aria-pressed="false" disabled><i></i><span>Enable EQ</span></button></div>
+        <canvas id="eq-plot" class="plot" aria-label="Editable equalizer response. Use the frequency selector and gain buttons below for keyboard control."></canvas>
+        <div class="graph-foot"><span id="curve-name">Custom curve</span><span id="headroom">Headroom 0 dB</span></div>
+        <div class="band-tools">
+          <label>Band <select id="band" aria-label="Selected frequency band"></select></label>
+          <div class="fine"><button id="gain-down" type="button" aria-label="Decrease selected band gain">−</button><output id="band-gain">0.0 dB</output><button id="gain-up" type="button" aria-label="Increase selected band gain">+</button></div>
+          <button type="button" id="flatten" class="secondary">Reset to flat</button>
+        </div>
+        <p class="studio-feedback" id="studio-feedback" role="status"></p>
+      </div>
+      <div class="studio-pair">
+        <section class="studio-card"><div class="instrument-head"><div><h2>Listening profiles</h2><p>Save a curve for a room, a speaker, or a listening session.</p></div></div>
+          <label class="field">Saved profiles<select id="profiles"><option value="">Choose a profile</option></select></label>
+          <div class="actions"><button id="recall" class="secondary">Load profile</button><button id="remove-profile" class="plain">Delete</button></div>
+          <label class="field">Profile name<input id="profile-name" maxlength="48" placeholder="e.g. Living room" autocomplete="off"></label>
+          <button id="save-profile" class="secondary">Save current curve</button><p class="studio-feedback" id="profile-feedback" role="status"></p>
+        </section>
+        <section class="studio-card"><div class="instrument-head"><div><h2>Speaker calibration</h2><p>Measure the response at your listening position.</p></div></div>
+          <dl class="signal-path"><dt>Speaker</dt><dd id="cal-output">—</dd><dt>Microphone</dt><dd id="cal-input">—</dd></dl>
+          <p class="cal-help">Place the PC’s selected microphone at ear height, pause other audio, and turn off direct mic monitoring. A quiet series of tones plays for about six seconds.</p>
+          <progress id="cal-progress" max="100" value="0" hidden></progress>
+          <div class="actions"><button id="measure" class="secondary">Start measurement</button><button id="use-cal" class="secondary" hidden>Use correction</button><button id="cancel-cal" class="plain" hidden>Cancel</button></div>
+          <p id="cal-info" class="studio-feedback" role="status"></p>
+          <p id="studio-cal-error" class="studio-feedback" role="status"></p>
+        </section>
+      </div>
+    </section>
+    <section id="music" hidden aria-label="Music library">
+      <div class="studio-card music-card">
+        <div class="instrument-head"><div><h2>Music search</h2><p>Choose a track to play on this PC.</p></div></div>
+        <form id="music-form" role="search">
+          <label class="field">Song or artist<input id="music-query" type="search" placeholder="Search by song or artist" required maxlength="160" autocomplete="off" enterkeyhint="search"></label>
+          <label class="field">Source<select id="music-source"><option value="auto">Auto · open players</option><option value="youtube">YouTube Music</option><option value="soundcloud">SoundCloud</option><option value="index">Local index</option></select></label>
+          <button class="secondary music-go" id="music-search" type="submit">Search</button>
+        </form>
+        <p id="music-detected" class="music-meta"></p>
+        <p id="music-summary" role="status"></p>
+        <p id="music-job" role="status"></p>
+        <ul id="music-results" aria-label="Tracks"></ul>
+      </div>
+      <div id="music-player"></div>
+    </section>
+    <div id="mixer" hidden>
+    <section class="module media-module" id="media" data-kind="none" aria-labelledby="media-heading">
+      <div class="media-visual" aria-hidden="true">
+        <div class="turntable">
+          <div class="record"><img id="track-art" alt="" hidden><span class="record-label">♪</span><i></i></div>
+          <div class="tonearm"><i></i></div>
+        </div>
+        <div class="media-icon television"><i></i></div>
+        <div class="media-icon clapper"><i></i></div>
+        <div class="media-icon generic"><i></i></div>
+      </div>
+      <div class="media-info">
+        <div class="media-heading"><h2 id="media-heading">Now playing</h2><span id="media-state" class="media-state"></span></div>
+        <p id="media-title" class="media-title">Waiting for system media</p>
+        <p id="media-detail" class="media-detail" hidden></p>
+        <p id="media-source" class="media-source" hidden></p>
+      </div>
+      <div class="media-controls" aria-label="Playback controls">
+        <button class="transport" type="button" data-action="previous" aria-label="Previous" title="Previous" disabled><i class="previous" aria-hidden="true"></i></button>
+        <button class="transport play-toggle" type="button" data-action="playPause" aria-label="Play" title="Play" disabled><i class="play" aria-hidden="true"></i></button>
+        <button class="transport" type="button" data-action="next" aria-label="Next" title="Next" disabled><i class="next" aria-hidden="true"></i></button>
+      </div>
+      <p id="media-notice" class="notice" role="status" hidden></p>
+    </section>
+    <div class="deck">
+      <section class="module main-module" data-channel="output" aria-labelledby="output-title">
+        <div class="module-head">
+          <div><h2 id="output-title">Output</h2><p>Speakers &amp; headphones</p></div>
+          <span class="meter" role="meter" aria-label="Output signal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></span>
+        </div>
+        <div class="dial dial-large" role="slider" aria-label="Output volume dial" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+          <div class="ticks" aria-hidden="true"></div>
+          <div class="knob" aria-hidden="true"><div class="pointer"></div><div class="readout"><strong>–</strong><span>%</span></div></div>
+        </div>
+        <div class="fader-row">
+          <label class="fader"><span class="label">Output volume</span><input type="range" min="0" max="100" value="0" disabled></label>
+          <button class="mute" type="button" aria-label="Mute output" aria-pressed="false" disabled>Mute</button>
+        </div>
+      </section>
+
+      <div class="side">
+        <section class="module routing" aria-labelledby="routing-title">
+          <div class="module-head"><div><h2 id="routing-title">Devices</h2><p>System default audio routing</p></div></div>
+          <label class="selector"><span class="label">Playback device</span><select id="output-device" disabled><option>Loading devices…</option></select></label>
+          <label class="selector"><span class="label">Recording device</span><select id="input-device" disabled><option>Loading devices…</option></select></label>
+        </section>
+
+        <section class="module input-module" data-channel="input" aria-labelledby="input-title">
+          <div class="module-head">
+            <div><h2 id="input-title">Input</h2><p>Microphone level</p></div>
+            <span class="meter" role="meter" aria-label="Input signal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></span>
+          </div>
+          <div class="input-controls">
+            <div class="dial dial-small" role="slider" aria-label="Microphone level dial" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+              <div class="ticks" aria-hidden="true"></div>
+              <div class="knob" aria-hidden="true"><div class="pointer"></div><div class="readout"><strong>–</strong><span>%</span></div></div>
+            </div>
+            <div class="input-fader">
+              <label class="fader"><span class="label">Input level</span><input type="range" min="0" max="100" value="0" disabled></label>
+              <button class="mute" type="button" aria-label="Mute microphone" aria-pressed="false" disabled>Mute mic</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+    </div>
+  </main>
+
+  <dialog id="pairing">
+    <div class="dialog-head"><h2>Phone access</h2><button class="secondary" type="button" id="close-pairing">Close</button></div>
+    <p>Connect your phone to the same network as this PC. Open the pairing link on your phone, then bookmark SoundDeck for next time.</p>
+    <div id="pair-links"></div>
+    <label class="selector" id="desktop-key-row"><span class="label">Pairing key</span><input id="desktop-key" readonly></label>
+    <p id="copy-status" role="status"></p>
+  </dialog>
+  <dialog id="locked">
+    <h2>Pair this browser</h2>
+    <p>Open SoundDeck on the PC and choose <strong>Phone access</strong> to get the pairing key.</p>
+    <form id="unlock-form">
+      <label class="selector"><span class="label">Pairing key</span><input id="unlock-key" type="password" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <button class="primary" type="submit">Pair browser</button>
+      <p id="pair-error" role="status" hidden></p>
+    </form>
+  </dialog>
+</body>
+</html>
