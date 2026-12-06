@@ -51,11 +51,12 @@ internal sealed class SoundDeckWindow : Form
     {
         try
         {
-            using (var request = new HttpRequestMessage(HttpMethod.Get, new Uri(Dashboard, "/api/state")))
+            using (var request = new HttpRequestMessage(HttpMethod.Get, new Uri(Dashboard, "/manifest.webmanifest")))
             {
                 request.Headers.Add("X-SoundDeck", "1");
                 using (var response = await http.SendAsync(request))
-                    return response.IsSuccessStatusCode;
+                    return response.IsSuccessStatusCode &&
+                        (await response.Content.ReadAsStringAsync()).Contains("\"SoundDeck\"");
             }
         }
         catch (HttpRequestException) { return false; }

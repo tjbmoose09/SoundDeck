@@ -8,9 +8,9 @@ SoundDeck gives the computer that plays your audio a mixing desk you can use fro
 
 | Walkthrough | What you will see |
 | --- | --- |
-| [Mixer and media](demos/mixer-and-media.mp4) | Change outputs, adjust volume, mute the microphone, use transport controls and find phone pairing. |
-| [EQ and calibration](demos/eq-and-calibration.mp4) | Read the spectrum, edit a band, save a curve and review a room measurement. |
-| [Music search and playback](demos/music-search.mp4) | Search a provider, open a track on the host and find it again in the local index. |
+| [Mixer and media](https://github.com/tjbmoose09/SoundDeck/releases/download/v1.0.0/mixer-and-media.mp4) | Change outputs, adjust volume, mute the microphone, use transport controls and find phone pairing. |
+| [EQ and calibration](https://github.com/tjbmoose09/SoundDeck/releases/download/v1.0.0/eq-and-calibration.mp4) | Read the spectrum, edit a band, save a curve and review a room measurement. |
+| [Music search and playback](https://github.com/tjbmoose09/SoundDeck/releases/download/v1.0.0/music-search.mp4) | Search a provider, open a track on the host and find it again in the local index. |
 
 The clips use the shipping UI with sample devices, tracks and measurements. Each includes narration and on-screen captions.
 
@@ -30,7 +30,7 @@ Open **SoundDeck** from Start. The dedicated desktop window can be pinned from i
 
 ### macOS
 
-Install Python 3.13 with pip and venv. Open Terminal in the extracted SoundDeck folder.
+The macOS package is a preview. Its bundle, login configuration and Python 3.13 dependencies for Apple silicon and Intel were checked off-host. Native audio and microphone permission prompts still need verification on a Mac. Install Python 3.13 with pip and venv, then open Terminal in the extracted SoundDeck folder.
 
 ```sh
 PYTHON=python3.13 ./install.sh

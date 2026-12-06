@@ -19,6 +19,11 @@ def verify(app):
         env = {**os.environ, "SOUNDDECK_PORT": str(port), "SOUNDDECK_DATA_DIR": folder}
         env.pop("SOUNDDECK_LAUNCHER_PID", None)
         env.pop("SOUNDDECK_LAN", None)
+        sentinel = None
+        if sys.platform == "win32":
+            # Test the same shutdown signal the Windows Task Scheduler launcher supplies.
+            sentinel = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+            env["SOUNDDECK_LAUNCHER_PID"] = str(sentinel.pid)
         proc = subprocess.Popen([sys.executable, "-B", str(app/"server.py")], env=env)
         base = f"http://127.0.0.1:{port}"
         def api(resource, payload=None):
@@ -56,6 +61,7 @@ def verify(app):
             assert state["curve"] == gains
             assert "Reference" in json.loads((Path(folder)/"studio.json").read_text())["profiles"]
             assert len(api("/api/spectrum")["levels"]) == 88
+            assert "session" in api("/api/media")
             assert api("/api/music", {"action":"search","query":"Reference", "provider":"index"})["rows"] == []
             try:
                 devices = api("/api/state")
@@ -67,7 +73,11 @@ def verify(app):
                 print("Windows runner has no audio service")
             print("Passed installed UI manifest, access control, profile round-trip, spectrum, devices and index.")
         finally:
-            proc.terminate()
+            if sentinel:
+                sentinel.stdin.close()
+                sentinel.wait(timeout=10)
+            else:
+                proc.terminate()
             proc.wait(timeout=20)
 
 

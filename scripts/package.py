@@ -38,6 +38,8 @@ def build(out, version):
                     with (ROOT/name).open("rb") as data:
                         archive.addfile(info, data)
         hashes.append(hashlib.sha256(path.read_bytes()).hexdigest()+"  "+path.name)
+    for video in sorted((ROOT/"demos").glob("*.mp4")):
+        hashes.append(hashlib.sha256(video.read_bytes()).hexdigest()+"  "+video.name)
     (out/"SHA256SUMS").write_text("\n".join(hashes)+"\n", encoding="ascii")
 
 

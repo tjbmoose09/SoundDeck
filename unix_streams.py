@@ -77,7 +77,12 @@ class MacStream:
         except sd.PortAudioError as error:
             raise OSError("Core Audio could not open the selected device. Check its format and microphone permission.") from error
 
-    def start_stream(self): self.stream.start()
+    def start_stream(self):
+        import sounddevice as sd
+        try:
+            self.stream.start()
+        except sd.PortAudioError as error:
+            raise OSError("Core Audio could not start the stream. Check the device and microphone permission.") from error
     def stop_stream(self): self.stream.abort()
     def is_active(self): return self.stream.active
     def close(self): self.stream.close()
