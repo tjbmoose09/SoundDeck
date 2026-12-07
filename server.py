@@ -11,6 +11,7 @@ import secrets
 import socket
 import subprocess
 import threading
+import webbrowser
 import signal
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -54,6 +55,7 @@ ASSETS = {
     "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
     "/studio.css": ("studio.css", "text/css; charset=utf-8"),
     "/music.js": ("music.js", "text/javascript; charset=utf-8"),
+    "/youtube.js": ("youtube.js", "text/javascript; charset=utf-8"),
     "/music.css": ("music.css", "text/css; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
@@ -152,7 +154,7 @@ class Request(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
-                         "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+                         "frame-src https://www.youtube-nocookie.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -200,6 +202,8 @@ class Request(BaseHTTPRequestHandler):
             try:
                 with AUDIO_LOCK, audio.audio_session() as enumerator:
                     state = audio.read_state(enumerator, STUDIO.output)
+                if self.is_local and MUSIC.host_video:
+                    state["hostVideoPending"] = True
                 return self.json(200, state)
             except OSError:
                 logging.exception("Could not read audio")
@@ -238,6 +242,15 @@ class Request(BaseHTTPRequestHandler):
                     return self.json(200, MUSIC.overview())
                 if action == "search":
                     return self.json(200, MUSIC.search(payload))
+                if action in ("video", "send-video"):
+                    video = MUSIC.resolve_video(payload)
+                    if action == "send-video":
+                        video = MUSIC.send_video(video, lambda: webbrowser.open_new_tab(f"http://127.0.0.1:{PORT}/#youtube"))
+                    return self.json(200, video)
+                if action == "host-video":
+                    if not self.is_local:
+                        return self.json(403, {"error": "Only the host can receive a video."})
+                    return self.json(200, {"video": MUSIC.take_video()})
                 if action == "play":
                     return self.json(200, MUSIC.submit(payload.get("id")))
                 if action == "status":

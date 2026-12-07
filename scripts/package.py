@@ -6,7 +6,7 @@ import tarfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-COMMON = """README.md requirements.txt dsp.py streams.py studio.py platform_audio.py music.py server.py""".split()
+COMMON = """README.md requirements.txt dsp.py streams.py studio.py platform_audio.py music.py youtube_video.py server.py""".split()
 LINUX = """open_deck.py install.sh scripts/install_unix.py unix_streams.py unix_media.py linux_audio.py""".split()
 WINDOWS = """audio.py media.py launch.pyw SoundDeck.ico Install-Windows.ps1 Install-Startup.ps1""".split()
 
@@ -46,6 +46,6 @@ def build(out, version):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT/"dist")
-    parser.add_argument("--version", default="1.0.1")
+    parser.add_argument("--version", default="1.1.0")
     args = parser.parse_args()
     build(args.out, args.version)

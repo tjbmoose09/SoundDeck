@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  const labels = {youtube:"YouTube Music", soundcloud:"SoundCloud"};
+  const labels = {youtube:"YouTube Music", soundcloud:"SoundCloud", video:"YouTube"};
   const mode = $("#music-source"), list = $("#music-results"), summary = $("#music-summary"), jobText = $("#music-job");
   let busy = false, checking = false, pending = false, searchVersion = 0, sourceVersion = 0;
   try {
@@ -18,7 +18,7 @@
       const state = await request("sources");
       if (version !== sourceVersion) return;
       const names = state.players.map(id => labels[id]).join(" and ");
-      $("#music-detected").textContent = (names ? "Open on PC · " + names : "Auto searches both services") + "  ·  " + state.count + " indexed tracks";
+      $("#music-detected").textContent = (names ? "Open on PC · " + names : "Auto searches both music services") + "  ·  " + state.count + " indexed items";
     } catch (err) { if (version === sourceVersion) $("#music-detected").textContent = err.message; }
   }
   async function checkJob() {
@@ -49,7 +49,13 @@
       detail.className = "song-detail"; detail.textContent = [track.artist, labels[track.provider], track.duration].filter(Boolean).join(" · ");
       button.className = "secondary track-play"; button.type = "button"; button.textContent = "▶ Play";
       button.setAttribute("aria-label", "Play " + track.title + " on " + labels[track.provider]);
-      button.disabled = pending; button.onclick = () => play(track.id);
+      button.disabled = pending;
+      button.onclick = () => {
+        if (track.provider === "video") {
+          $("#show-youtube").click();
+          document.dispatchEvent(new CustomEvent("sounddeck-open-video", {detail: track.id}));
+        } else play(track.id);
+      };
       info.append(title, detail); item.append(info, button); list.append(item);
     }
   }

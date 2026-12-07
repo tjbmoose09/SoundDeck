@@ -45,6 +45,7 @@ jobs:
           "$RUNNER_TEMP/SoundDeck/install.sh" --no-start
           app="$HOME/.local/share/sounddeck"
           test -f "$HOME/.config/autostart/SoundDeck.desktop"
+          "$app/venv/bin/python" tests/video_search.py "$app/app"
           dbus-run-session -- "$app/venv/bin/python" tests/mpris.py "$app/app"
           if [ "$ENGINE" = pipewire ]; then
             dbus-run-session -- sh tests/pipewire.sh "$app/venv/bin/python" "$app/app"
@@ -59,4 +60,6 @@ jobs:
           Expand-Archive (Get-Item dist/*-windows-x64.zip) $env:RUNNER_TEMP
           & "$env:RUNNER_TEMP/SoundDeck/Install-Windows.ps1" -NoStart -NoStartup
           $app = Join-Path $env:LOCALAPPDATA 'Programs/SoundDeck'
+          & "$app/venv/Scripts/python.exe" tests/video_search.py $app
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "$app/venv/Scripts/python.exe" tests/smoke.py $app
