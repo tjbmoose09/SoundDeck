@@ -151,7 +151,7 @@
     } finally { scoping = false; }
   }
   function view(name) {
-    for (const pane of ["studio", "mixer", "music", "youtube"]) {
+    for (const pane of ["studio", "mixer", "music"]) {
       $("#" + pane).hidden = pane !== name;
       $("#show-" + pane).setAttribute("aria-pressed", pane === name);
     }
@@ -160,7 +160,7 @@
     if (name === "studio") { sync(); scopeTick(); drawEQ(); }
     document.dispatchEvent(new CustomEvent("sounddeck-view", {detail: name}));
   }
-  for (const name of ["studio", "mixer", "music", "youtube"]) $("#show-" + name).onclick = () => view(name);
+  for (const name of ["studio", "mixer", "music"]) $("#show-" + name).onclick = () => view(name);
   function point(event) {
     const rect = equalizer.getBoundingClientRect();
     const fraction = (event.clientX - rect.left - 37) / (rect.width - 54);
@@ -203,5 +203,5 @@
   $("#cancel-cal").onclick = () => command("cancel", {}, "#studio-cal-error");
   $("#use-cal").onclick = () => command("use", {}, "#studio-cal-error");
   new ResizeObserver(() => { graph(scope, true); drawEQ(); }).observe(studio);
-  setInterval(sync, 1000); setInterval(scopeTick, 160); view(location.hash === "#youtube" ? "youtube" : "studio");
+  setInterval(sync, 1000); setInterval(scopeTick, 160); view("studio");
 })();

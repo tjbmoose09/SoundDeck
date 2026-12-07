@@ -41,7 +41,7 @@ def serve():
         @dbus.service.method(IFACE)
         def PlayPause(self): self.status = "Paused" if self.status=="Playing" else "Playing"
 
-    bus = dbus.service.BusName("org.mpris.MediaPlayer2.sounddecktest",bus=dbus.SessionBus())
+    bus = dbus.service.BusName("org.mpris.MediaPlayer2.chromium.sounddecktest",bus=dbus.SessionBus())
     player = Player(bus,"/org/mpris/MediaPlayer2")
     GLib.MainLoop().run()
 
@@ -76,6 +76,13 @@ def verify(app):
             link="https://soundcloud.com/demo/example"
             music.launch({"provider":"soundcloud","url":link,"title":"Example"})
             assert (folder/"opened").read_text()==link
+            video="https://www.youtube.com/watch?v=ccccccccccc&t=12s"
+            music.launch({"provider":"video","url":video,"title":"Video"})
+            assert (folder/"opened").read_text()==video
+            unix_media.run("playerctl","open","https://www.youtube.com/watch?v=aaaaaaaaaaa")
+            music.launch({"provider":"video","url":video,"title":"Video"})
+            assert unix_media.run("playerctl","metadata","xesam:url")==video
+            assert "Playing" in music.status()["message"] and "chromium" in music.status()["message"]
             print("Verified MPRIS discovery, play/pause, album art, URI reuse, confirmed playback and unmatched-provider browser handoff.")
     finally:
         player.terminate()

@@ -2,15 +2,23 @@
 (() => {
   const labels = {youtube:"YouTube Music", soundcloud:"SoundCloud", video:"YouTube"};
   const mode = $("#music-source"), list = $("#music-results"), summary = $("#music-summary"), jobText = $("#music-job");
+  const input = $("#music-query"), submit = $("#music-search");
+  const isLink = text => /^(?:[a-z][a-z\d+.-]*:\/\/|(?:[\w-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be)(?:[/?#:]|$))/i.test(text);
   let busy = false, checking = false, pending = false, searchVersion = 0, sourceVersion = 0;
   try {
     const saved = localStorage.getItem("sounddeck-music-source");
-    if (["auto","index","youtube","soundcloud"].includes(saved)) mode.value = saved;
+    if (["auto","index","youtube","video","soundcloud"].includes(saved)) mode.value = saved;
   } catch {}
   const request = (action, fields = {}, timeout = 6000) => api("/api/music", {action, ...fields}, false, timeout);
   function setPending(value) {
     pending = value;
+    updateSubmit();
     for (const button of list.querySelectorAll("button")) button.disabled = value;
+  }
+  function updateSubmit() {
+    const link = isLink(input.value.trim());
+    submit.textContent = link ? "Open in browser" : "Search";
+    submit.disabled = busy || (link && pending);
   }
   async function sources() {
     const version = ++sourceVersion;
@@ -31,13 +39,13 @@
     } catch (err) { jobText.textContent = err.message; }
     finally { checking = false; }
   }
-  async function play(id) {
+  async function play(fields) {
     if (pending) return;
     setPending(true);
     try {
-      const job = await request("play", {id});
+      const job = await request("play", fields, 12000);
       jobText.textContent = job.message;
-    } catch (err) { jobText.textContent = err.message; setPending(false); }
+    } catch (err) { jobText.textContent = err.message; setPending(false); return; }
     await checkJob();
   }
   function show(rows) {
@@ -50,21 +58,22 @@
       button.className = "secondary track-play"; button.type = "button"; button.textContent = "▶ Play";
       button.setAttribute("aria-label", "Play " + track.title + " on " + labels[track.provider]);
       button.disabled = pending;
-      button.onclick = () => {
-        if (track.provider === "video") {
-          $("#show-youtube").click();
-          document.dispatchEvent(new CustomEvent("sounddeck-open-video", {detail: track.id}));
-        } else play(track.id);
-      };
+      button.onclick = () => play({id:track.id});
       info.append(title, detail); item.append(info, button); list.append(item);
     }
   }
   async function search(event) {
     event?.preventDefault();
-    const query = $("#music-query").value.trim();
+    const query = input.value.trim();
     if (!query) return;
     const version = ++searchVersion;
-    busy = true; $("#music-search").disabled = true; summary.textContent = "Searching…"; show([]);
+    if (isLink(query)) {
+      busy = false; updateSubmit(); summary.textContent = ""; show([]);
+      if (event) await play({url:query});
+      return;
+    }
+    if (query.length > 160) { busy = false; updateSubmit(); summary.textContent = "Use up to 160 characters for a search."; show([]); return; }
+    busy = true; updateSubmit(); summary.textContent = "Searching…"; show([]);
     try {
       const result = await request("search", {query, provider:mode.value}, 27000);
       if (version !== searchVersion) return;
@@ -73,9 +82,10 @@
       summary.textContent = [result.rows.length ? result.rows.length + " matches · " + where : "No matches in " + where + ".", ...result.warnings].join(" ");
       sources();
     } catch (err) { if (version === searchVersion) summary.textContent = err.message; }
-    finally { if (version === searchVersion) { busy = false; $("#music-search").disabled = false; } }
+    finally { if (version === searchVersion) { busy = false; updateSubmit(); } }
   }
   $("#music-form").onsubmit = search;
+  input.oninput = updateSubmit;
   mode.onchange = () => {
     try { localStorage.setItem("sounddeck-music-source", mode.value); } catch {}
     if ($("#music-query").value.trim()) search();

@@ -15,18 +15,3 @@
 .track-play { min-height:40px; }
 #music-player { margin-top:15px; }
 @media(max-width:600px) { #music-form{grid-template-columns:minmax(0,1fr) auto} #music-form label:first-child{grid-column:1/-1} .deck-nav button{padding-inline:8px} }
-#video-form {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px}
-#video-form .field {margin:10px 0 0}
-#video-query, #video-submit {min-height:44px}
-#video-target-field {max-width:16rem}
-#video-feedback:not(:empty) {margin-top:12px;font-size:14px}
-#video-stage {margin-top:18px}
-.video-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
-.video-heading h3 {margin:0;overflow-wrap:anywhere;font-size:16px}
-.video-heading button {flex-shrink:0}
-#video-frame iframe {display:block;width:100%;aspect-ratio:16/9;min-height:200px;border:0;border-radius:8px;background:#080a09}
-#video-external {display:inline-block;margin-top:9px;color:var(--green);font-size:14px}
-#video-results {list-style:none;margin:10px 0 0;padding:0}
-#video-results li {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
-#video-results button {min-height:42px}
-@media(max-width:420px){.deck-nav{gap:0;flex-wrap:wrap}.deck-nav button{font-size:13px}}

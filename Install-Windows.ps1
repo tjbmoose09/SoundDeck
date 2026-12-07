@@ -7,6 +7,8 @@ New-Item -ItemType Directory -Path $dir -Force | Out-Null
 foreach ($name in 'desktop','web','notices') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $dir -Recurse -Force
 }
+$oldPlayer=Join-Path $dir 'web\youtube.js'
+if (Test-Path -LiteralPath $oldPlayer -PathType Leaf) { Remove-Item -LiteralPath $oldPlayer }
 Get-ChildItem -LiteralPath $PSScriptRoot -File | Where-Object { $_.Extension -in '.py','.pyw','.ico' -or $_.Name -in 'requirements.txt','Install-Startup.ps1' } | Copy-Item -Destination $dir -Force
 $venv=Join-Path $dir 'venv'
 & $Python -m venv $venv

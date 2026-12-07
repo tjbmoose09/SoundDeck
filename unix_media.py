@@ -75,6 +75,9 @@ def provider_players():
         except ValueError:
             continue
         provider = {"music.youtube.com":"youtube", "soundcloud.com":"soundcloud", "www.soundcloud.com":"soundcloud"}.get(host)
+        if host in ("www.youtube.com", "youtube.com", "m.youtube.com") and re.search(
+                r"firefox|chrom(?:e|ium)|brave|msedge|microsoft.?edge|opera|vivaldi|plasma.browser.integration|librewolf|floorp", name, re.I):
+            provider = "video"
         if not provider:
             provider = {"youtube-music":"youtube", "ytmdesktop":"youtube", "soundcloud":"soundcloud"}.get(name.split(".")[0].lower())
         if provider:
@@ -85,9 +88,10 @@ def provider_players():
 def same_track(provider, target, current):
     try:
         wanted, actual = urlsplit(target), urlsplit(current)
-        if actual.scheme != "https" or actual.hostname not in (wanted.hostname, "www."+wanted.hostname):
+        allowed = ("www.youtube.com", "youtube.com", "m.youtube.com") if provider == "video" else (wanted.hostname,"www."+wanted.hostname)
+        if actual.scheme != "https" or actual.hostname not in allowed:
             return False
-        if provider == "youtube":
+        if provider in ("youtube", "video"):
             return actual.path == wanted.path and parse_qs(actual.query).get("v") == parse_qs(wanted.query).get("v")
         return actual.path.rstrip("/") == wanted.path.rstrip("/")
     except (TypeError, ValueError):

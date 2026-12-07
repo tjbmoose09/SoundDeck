@@ -95,7 +95,6 @@ function lockBrowser() {
   try { localStorage.removeItem("sounddeck-key"); } catch {}
   $("#forget-button").hidden = true;
   state = null;
-  document.dispatchEvent(new Event("sounddeck-unpaired"));
   render();
   mediaState = null;
   renderMedia();
@@ -111,7 +110,6 @@ async function refresh() {
     const data = await api("/api/state");
     if (started !== revision) return;
     state = data;
-    if (data.hostVideoPending) document.dispatchEvent(new Event("sounddeck-host-video"));
     setStatus("Connected", true);
     render();
   } catch (error) {
@@ -338,7 +336,6 @@ for (const button of mediaButtons) {
 async function session() {
   const access = await api("/api/access");
   desktop = access.desktop;
-  document.dispatchEvent(new Event("sounddeck-access"));
   if (!desktop) {
     try { localStorage.setItem("sounddeck-key", key); } catch {}
   }

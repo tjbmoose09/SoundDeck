@@ -14,7 +14,6 @@
   <script defer src="/app.js"></script>
   <script defer src="/studio.js"></script>
   <script defer src="/music.js"></script>
-  <script defer src="/youtube.js"></script>
 </head>
 <body>
   <main class="shell">
@@ -35,7 +34,6 @@
       <button type="button" id="show-studio" aria-pressed="true" aria-controls="studio">Sound studio</button>
       <button type="button" id="show-mixer" aria-pressed="false" aria-controls="mixer">Mixer &amp; media</button>
       <button type="button" id="show-music" aria-pressed="false" aria-controls="music">Music</button>
-      <button type="button" id="show-youtube" aria-pressed="false" aria-controls="youtube">YouTube</button>
     </nav>
     <section id="studio" aria-label="Sound studio">
       <div class="studio-card scope-card">
@@ -73,33 +71,12 @@
         </section>
       </div>
     </section>
-    <section id="youtube" hidden aria-label="YouTube videos">
-      <div class="studio-card">
-        <div class="instrument-head"><h2>YouTube</h2></div>
-        <form id="video-form" role="search" aria-label="Search YouTube">
-          <label class="field" for="video-query">Search YouTube or paste a video link
-            <input id="video-query" type="search" placeholder="Video title or YouTube URL" required maxlength="2048" autocomplete="off" enterkeyhint="search">
-          </label>
-          <button id="video-submit" class="secondary music-go" type="submit">Search</button>
-        </form>
-        <label class="field" id="video-target-field" hidden>Play on
-          <select id="video-target"><option value="host">Host PC</option><option value="here">This device</option></select>
-        </label>
-        <p id="video-feedback" role="status"></p>
-        <div id="video-stage" hidden>
-          <div class="video-heading"><h3 id="video-title"></h3><button type="button" class="secondary" id="video-close">Close video</button></div>
-          <div id="video-frame"></div>
-          <a id="video-external" target="_blank" rel="noopener noreferrer">Open on YouTube ↗</a>
-        </div>
-        <ul id="video-results" aria-label="YouTube search results"></ul>
-      </div>
-    </section>
     <section id="music" hidden aria-label="Music library">
       <div class="studio-card music-card">
-        <div class="instrument-head"><div><h2>Music search</h2><p>Choose a track to play on this PC.</p></div></div>
+        <div class="instrument-head"><div><h2>Music &amp; video search</h2><p>Play a result or a YouTube link in this PC’s browser.</p></div></div>
         <form id="music-form" role="search">
-          <label class="field">Song or artist<input id="music-query" type="search" placeholder="Search by song or artist" required maxlength="160" autocomplete="off" enterkeyhint="search"></label>
-          <label class="field">Source<select id="music-source"><option value="auto">Auto · open players</option><option value="youtube">YouTube Music</option><option value="soundcloud">SoundCloud</option><option value="index">Local index</option></select></label>
+          <label class="field">Search or paste a YouTube link<input id="music-query" type="search" placeholder="Song, artist, video title or YouTube URL" required maxlength="2048" autocomplete="off" enterkeyhint="search"></label>
+          <label class="field">Source<select id="music-source"><option value="auto">Auto · open players</option><option value="youtube">YouTube Music</option><option value="video">YouTube</option><option value="soundcloud">SoundCloud</option><option value="index">Local index</option></select></label>
           <button class="secondary music-go" id="music-search" type="submit">Search</button>
         </form>
         <p id="music-detected" class="music-meta"></p>

@@ -59,6 +59,7 @@ def main():
     for src in source_files:
         shutil.copy2(src, app/src.name)
     shutil.copytree(ROOT/"web", app/"web", dirs_exist_ok=True)
+    (app/"web"/"youtube.js").unlink(missing_ok=True)
     python = data/"venv/bin/python"
     if not python.exists():
         venv.EnvBuilder(with_pip=True).create(data/"venv")

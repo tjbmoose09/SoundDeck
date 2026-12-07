@@ -1,4 +1,4 @@
-"""Offline regressions for regular YouTube search, bookmarks and paired-player delivery."""
+"""Offline regressions for regular YouTube search, saved results and browser handoff."""
 import json
 from pathlib import Path
 import sys
@@ -44,24 +44,23 @@ def verify():
             assert catalog.call_count==1
         row = answer["rows"][0]
         assert music.local("map")==[row]
-        bookmark = music.resolve_video({"id":row["id"]})
-        timed = music.resolve_video({"url":"https://youtu.be/"+ID+"?t=12"})
-        assert bookmark == {**timed,"start":0} and timed["start"]==12
-        assert timed["title"]=="Map reading" and music.overview()["count"]==1
-        opened=Mock()
-        job=music.send_video(timed,opened)
-        assert job["pending"] and music.take_video()==timed
-        assert music.take_video() is None and not music.status()["pending"] and not opened.called
         delivered=threading.Event()
-        def open_host():
-            assert music.take_video()==bookmark
+        launched=[]
+        def capture_handoff(item):
+            launched.append((item["provider"],item["url"],item["title"]))
+            with music.player_lock:
+                music.job.update(pending=False)
             delivered.set()
-        music.send_video(bookmark,open_host)
-        assert delivered.wait(5)
+        with patch.object(music,"launch",side_effect=capture_handoff):
+            assert music.submit(row["id"])["pending"] and delivered.wait(2)
+            delivered.clear()
+            assert music.submit(url="https://youtu.be/"+ID+"?t=12")["pending"] and delivered.wait(2)
+        assert launched==[("video",URL,"Map reading"),("video",URL+"&t=12s","Map reading")]
+        assert len(music.local("map"))==1
         with patch.object(music,"detect",return_value=[]), patch("music.catalog",return_value=[]):
             assert music.search({"provider":"auto","query":"new search"})["sources"]==list(MUSIC_SERVICES)
         music.pool.shutdown()
-    print("YouTube URLs, timestamps, video-only search, cache, local index, host delivery and music Auto passed.")
+    print("YouTube links and selected results used the browser job. Timestamps, local index, cache and music Auto passed.")
 
 
 if __name__=="__main__": verify()

@@ -69,6 +69,7 @@ internal static class MusicWindow
     }
     private static string Brand(string name)
     {
+        if (Regex.IsMatch(name, @"(?:^| [-–—] )YouTube(?:\s+[-–—].*)?$", RegexOptions.IgnoreCase)) return "video";
         if (Regex.IsMatch(name, @"\bYouTube Music\b", RegexOptions.IgnoreCase)) return "youtube";
         if (Regex.IsMatch(name, @"\bSoundCloud\b", RegexOptions.IgnoreCase)) return "soundcloud";
         return "";
@@ -84,12 +85,15 @@ internal static class MusicWindow
     }
     private static bool Host(Uri uri, string service)
     {
-        return uri!=null && uri.Host==(service=="youtube" ? "music.youtube.com" : "soundcloud.com");
+        if (uri==null) return false;
+        if (service=="video") return uri.Host=="www.youtube.com" || uri.Host=="youtube.com" || uri.Host=="m.youtube.com";
+        return uri.Host==(service=="youtube" ? "music.youtube.com" : "soundcloud.com");
     }
     private static bool Same(Uri uri, Uri song)
     {
         if (uri==null || uri.Host!=song.Host || uri.AbsolutePath.TrimEnd('/')!=song.AbsolutePath.TrimEnd('/')) return false;
-        return song.Host=="soundcloud.com" || uri.Query.TrimStart('?').Split('&').Contains(song.Query.TrimStart('?'));
+        return song.Host=="soundcloud.com" || song.Query.TrimStart('?').Split('&').Where(q=>q.StartsWith("v="))
+            .Any(q=>uri.Query.TrimStart('?').Split('&').Contains(q));
     }
     private static AutomationElement Address(Browser b)
     {
@@ -101,6 +105,11 @@ internal static class MusicWindow
                 return e;
         }
         return null;
+    }
+    private static bool AddressEntered(AutomationElement address, Uri song)
+    {
+        var value=ReadUri(address);
+        return song.Query.Contains("&t=") ? value==song : Same(value,song);
     }
     private static AutomationElement TrackDocument(Browser b,Uri song)
     {
@@ -129,7 +138,7 @@ internal static class MusicWindow
         var address=Address(b);
         var current=ReadUri(address);
         if (!Host(current,service)) return false;
-        if (Same(current,song) && TrackDocument(b,song)!=null) return true;
+        if (!song.Query.Contains("&t=") && Same(current,song) && TrackDocument(b,song)!=null) return true;
         var v=Pattern<ValuePattern>(address,ValuePattern.Pattern);
         if(v==null || v.Current.IsReadOnly) return false;
         if(IsIconic(b.Handle)) ShowWindowAsync(b.Handle,9);
@@ -145,8 +154,8 @@ internal static class MusicWindow
                 text.DocumentRange.Select();
                 foreach(char c in song.AbsoluteUri) PostMessage(b.Handle,0x102,(IntPtr)c,(IntPtr)1);
             } else v.SetValue(song.AbsoluteUri);
-            for(int i=0;i<12 && !Same(ReadUri(address),song);i++) Thread.Sleep(40);
-            if (!Same(ReadUri(address),song)) continue;
+            for(int i=0;i<12 && !AddressEntered(address,song);i++) Thread.Sleep(40);
+            if (!AddressEntered(address,song)) continue;
             Enter(b);
             for(int i=0;i<22;i++) {
                 Thread.Sleep(100);
@@ -178,7 +187,7 @@ internal static class MusicWindow
         foreach(var b in Windows()) try {
             var url=ReadUri(Address(b));
             if(url==null) url=ReadUri(b.Root.FindFirst(Desc,TypeIs(ControlType.Document)));
-            foreach(string s in new[]{"youtube","soundcloud"}) if(Host(url,s) && !services.Contains(s)) services.Add(s);
+            foreach(string s in new[]{"youtube","soundcloud","video"}) if(Host(url,s) && !services.Contains(s)) services.Add(s);
             foreach(AutomationElement tab in b.Root.FindAll(Desc,TypeIs(ControlType.TabItem))) {
                 string service=Brand(tab.Current.Name);
                 if(service!="" && ChromeElement(tab) && !services.Contains(service)) services.Add(service);
@@ -207,17 +216,23 @@ internal static class MusicWindow
                     }
                 }
                 var region=doc;
-                if(service=="youtube") {
+                if(service=="video") {
+                    region=doc.FindFirst(Desc,new OrCondition(IdIs("movie_player"),Named("YouTube Video Player"),Named("YouTube video player"))) ?? doc;
+                } else if(service=="youtube") {
                     region=doc.FindFirst(Desc,new OrCondition(Named("Player bar"),IdIs("player-bar")));
                     if(region==null) continue;
                     var ad=region.FindFirst(Desc,new OrCondition(Named("Video will play after ad"),Named("Sponsored")));
                     adBrowser=ad!=null && !ad.Current.IsOffscreen ? b.Name : null;
                 }
                 var buttons=new OrCondition(TypeIs(ControlType.Button),TypeIs(ControlType.Hyperlink));
-                var pause=region.FindFirst(Desc,new AndCondition(buttons,new OrCondition(Named("Pause"),Named("Pause button"))));
+                Condition pauseNames=service=="video" ? new OrCondition(Named("Pause (k)"),Named("Pause keyboard shortcut k")) :
+                    new OrCondition(Named("Pause"),Named("Pause button"));
+                var pause=region.FindFirst(Desc,new AndCondition(buttons,pauseNames));
                 if(pause!=null && !pause.Current.IsOffscreen) return (adBrowser==null ? "playing|" : "ad|")+b.Name;
                 if(requests>=2 || timer.ElapsedMilliseconds<nextRequest) continue;
-                var play=region.FindFirst(Desc,new AndCondition(buttons,new OrCondition(Named("Play"),Named("Play button"))));
+                Condition playNames=service=="video" ? new OrCondition(Named("Play (k)"),Named("Play keyboard shortcut k")) :
+                    new OrCondition(Named("Play"),Named("Play button"));
+                var play=region.FindFirst(Desc,new AndCondition(buttons,playNames));
                 var invoke=Pattern<InvokePattern>(play,InvokePattern.Pattern);
                 if(invoke!=null && play.Current.IsEnabled && !play.Current.IsOffscreen) {
                     if(requests==0) invoke.Invoke();
@@ -245,9 +260,10 @@ internal static class MusicWindow
                 if(!long.TryParse(args[3],out handle) || handle<=0 || (onlyWindow!=0 && onlyWindow!=handle)) return 2;
                 onlyWindow=handle;
             } else if(args.Length!=3) return 2;
-            if(args[1]!="youtube" && args[1]!="soundcloud") return 2;
+            if(args[1]!="youtube" && args[1]!="soundcloud" && args[1]!="video") return 2;
             Uri song=new Uri(args[2]);
             if(song.Scheme!="https" || !song.IsDefaultPort || song.UserInfo!="" || !Host(song,args[1])) return 2;
+            if(args[1]=="video" && !Regex.IsMatch(song.AbsoluteUri,@"\Ahttps://www\.youtube\.com/watch\?v=[A-Za-z0-9_-]{11}(&t=[0-9]+s)?\z")) return 2;
             if(args[0]=="reuse") Console.WriteLine(Reuse(args[1],song));
             else if(args[0]=="play") Console.WriteLine(Playback(args[1],song));
             else return 2;

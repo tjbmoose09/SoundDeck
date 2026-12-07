@@ -128,7 +128,6 @@ class Music:
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="SoundDeck catalog")
         self.slots = threading.BoundedSemaphore(3)
         self.job = {}
-        self.host_video = None
         with self.connection() as db:
             db.executescript("""
                 PRAGMA journal_mode=WAL;
@@ -253,82 +252,41 @@ class Music:
             raise ValueError("This track is no longer indexed. Search for it again.")
         return dict(row)
 
-    def resolve_video(self, payload):
-        if "url" in payload:
-            video_id, start = youtube_video.parse_link(payload["url"])
-            url = youtube_video.WATCH + video_id
-            track_id = hashlib.sha256(url.encode()).hexdigest()[:32]
-            with self.connection() as db:
-                known = db.execute("SELECT title,artist FROM tracks WHERE id=?", (track_id,)).fetchone()
-            if known:
-                title, artist = known
-            else:
-                title, artist = "YouTube video " + video_id, ""
-                try:
-                    with TimedSession() as session:
-                        response = session.get("https://www.youtube.com/oembed", params={"url": url, "format":"json"}, timeout=(2,3))
-                        response.raise_for_status()
-                        info = response.json()
-                    if isinstance(info, dict) and isinstance(info.get("title"), str):
-                        title = info["title"][:400] or title
-                        artist = str(info.get("author_name") or "")[:400]
-                except (requests.RequestException, ValueError):
-                    pass  # A private or restricted video can still be opened on YouTube.
-                with self.connection() as db:
-                    db.execute("INSERT OR IGNORE INTO tracks VALUES(?,?,?,?,?,?,?)",
-                               (track_id, "video", url, title, artist, "", int(time.time())))
+    def pasted_video(self, value):
+        video_id, start = youtube_video.parse_link(value)
+        url = youtube_video.WATCH + video_id
+        track_id = hashlib.sha256(url.encode()).hexdigest()[:32]
+        with self.connection() as db:
+            known = db.execute("SELECT title,artist FROM tracks WHERE id=?", (track_id,)).fetchone()
+        if known:
+            title, artist = known
         else:
-            row = self.indexed_track(payload.get("id"))
-            if row["provider"] != "video":
-                raise ValueError("Choose a regular YouTube video.")
-            video_id, start = youtube_video.parse_link(row["url"])
-            title, artist = row["title"], row["artist"]
-        return {"videoId": video_id, "start": start, "title": title, "channel": artist}
+            title, artist = "YouTube video " + video_id, ""
+            try:
+                with TimedSession() as session:
+                    response = session.get("https://www.youtube.com/oembed", params={"url": url, "format":"json"}, timeout=(2,3))
+                    response.raise_for_status()
+                    info = response.json()
+                if isinstance(info, dict) and isinstance(info.get("title"), str):
+                    title = info["title"][:400] or title
+                    artist = str(info.get("author_name") or "")[:400]
+            except (requests.RequestException, ValueError):
+                pass  # A private or restricted video can still be opened on YouTube.
+            with self.connection() as db:
+                db.execute("INSERT OR IGNORE INTO tracks VALUES(?,?,?,?,?,?,?)",
+                           (track_id, "video", url, title, artist, "", int(time.time())))
+        if start:
+            url += f"&t={start}s"
+        return {"provider": "video", "url": url, "title": title}
 
-    def send_video(self, video, open_host):
-        with self.player_lock:
-            if self.job.get("pending"):
-                raise ValueError("Another item is opening. Try again in a moment.")
-            received = threading.Event()
-            self.host_video = (video, received)
-            self.job = {"id": secrets.token_hex(8), "pending": True, "message": "Sending video to SoundDeck on the host…"}
-            threading.Thread(target=self.wait_for_host, args=(received, open_host), daemon=True).start()
-            return self.job.copy()
-
-    def wait_for_host(self, received, open_host):
-        if received.wait(2.5):
-            return
-        try:
-            open_host()
-            if received.wait(18):
-                return
-        except (OSError, subprocess.SubprocessError):
-            pass
-        with self.player_lock:
-            if self.host_video and self.host_video[1] is received:
-                self.host_video = None
-                self.job.update(pending=False, message="The host player did not respond. Open SoundDeck on the host and try again.")
-
-    def take_video(self):
-        with self.player_lock:
-            if not self.host_video:
-                return None
-            video, received = self.host_video
-            self.host_video = None
-            received.set()
-            self.job.update(pending=False, message="Sent “" + video["title"] + "” to the host player. If paused, press Play there.")
-            return video
-
-    def submit(self, track_id):
-        row = self.indexed_track(track_id)
-        if row["provider"] == "video":
-            raise ValueError("Open this video in the YouTube tab.")
+    def submit(self, track_id=None, *, url=None):
+        row = self.pasted_video(url) if url is not None else self.indexed_track(track_id)
         with self.player_lock:
             if self.job.get("pending"):
                 raise ValueError("A track is opening. Wait a moment before choosing another.")
             self.job = {"id": secrets.token_hex(8), "pending": True, "message": "Opening " + row["title"] + " on the PC…"}
             job = self.job.copy()
-            threading.Thread(target=self.launch, args=(dict(row),), daemon=True, name="SoundDeck player").start()
+            threading.Thread(target=self.launch, args=(row,), daemon=True, name="SoundDeck player").start()
             return job
 
     def launch(self, row):
@@ -377,7 +335,7 @@ class Music:
             elif status.startswith("signin|"):
                 result = SERVICES[row["provider"]] + " is asking you to sign in on the PC to play “" + row["title"] + "”."
             elif status.startswith("ad|"):
-                result = "YouTube Music has queued “" + row["title"] + "” after an ad in " + status.partition("|")[2] + "."
+                result = SERVICES[row["provider"]] + " has queued “" + row["title"] + "” after an ad in " + status.partition("|")[2] + "."
             else:
                 result = "Opened “" + row["title"] + "” in " + where + ". If playback is paused, press Play on the provider page."
         except OSError:

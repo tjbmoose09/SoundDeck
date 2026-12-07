@@ -116,13 +116,7 @@ internal sealed class SoundDeckWindow : Form
                     args.Cancel = !Uri.TryCreate(args.Uri, UriKind.Absolute, out target)
                         || target.GetLeftPart(UriPartial.Authority) != Dashboard.GetLeftPart(UriPartial.Authority);
                 };
-                web.CoreWebView2.NewWindowRequested += (sender, args) =>
-                {
-                    args.Handled = true;
-                    if (args.IsUserInitiated && System.Text.RegularExpressions.Regex.IsMatch(args.Uri,
-                        @"\Ahttps://www\.youtube\.com/watch\?v=[A-Za-z0-9_-]{11}(&t=[0-9]+s)?\z"))
-                        Process.Start(new ProcessStartInfo(args.Uri) { UseShellExecute = true });
-                };
+                web.CoreWebView2.NewWindowRequested += (sender, args) => args.Handled = true;
                 web.CoreWebView2.NavigationCompleted += (sender, args) =>
                 {
                     if (args.IsSuccess) { loading.Visible = false; web.Visible = true; }
