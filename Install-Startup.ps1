@@ -16,4 +16,14 @@ $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) 
 
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
     -Description 'Hosts SoundDeck for the signed-in Windows audio session.' -Force | Out-Null
+$desktop = Join-Path $PSScriptRoot 'desktop\SoundDeck.exe'
+if (Test-Path -LiteralPath $desktop -PathType Leaf) {
+    $shell = New-Object -ComObject WScript.Shell
+    $tray = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Startup')) 'SoundDeck Tray.lnk'))
+    $tray.TargetPath = $desktop
+    $tray.Arguments = '--tray'
+    $tray.WorkingDirectory = $PSScriptRoot
+    $tray.Description = 'Start SoundDeck in the system tray and restore floating widgets.'
+    $tray.Save()
+}
 if (-not $NoStart) { Start-ScheduledTask -TaskName $taskName }

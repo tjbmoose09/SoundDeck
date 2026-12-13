@@ -12,6 +12,54 @@
   frequencies.forEach((f, i) => band.add(new Option(hzText(f) + " Hz", i)));
   band.value = selected;
 
+  // Colours, fonts and the visualiser style come from the skin worn by each canvas.
+  let peaks = Array(88).fill(-90);
+  function paint(canvas) {
+    const css = getComputedStyle(canvas), v = name => css.getPropertyValue(name).trim();
+    const chosen = document.documentElement.dataset.spectrum;
+    return {grid: v("--plot-grid"), zero: v("--plot-zero"), label: v("--plot-label"), trace: v("--plot-trace"),
+      hot: v("--plot-hot"), curve: v("--plot-curve"), point: v("--plot-point"), dot: v("--plot-dot"),
+      measured: v("--plot-measured"), suggest: v("--plot-suggest"), font: v("--font-lcd") || "sans-serif",
+      style: chosen && chosen !== "auto" ? chosen : v("--spectrum-style") || "line"};
+  }
+  function alpha(ctx, color, a) {
+    ctx.fillStyle = "#000"; ctx.fillStyle = color || "#000";
+    const c = ctx.fillStyle;
+    if (c[0] === "#") return `rgba(${parseInt(c.slice(1, 3), 16)},${parseInt(c.slice(3, 5), 16)},${parseInt(c.slice(5, 7), 16)},${a})`;
+    return c.replace(/rgba?\(([^,]+),([^,]+),([^,)]+).*\)/, `rgba($1,$2,$3,${a})`);
+  }
+  function spectrumBars(ctx, theme, box) {
+    const {left, right, top, bottom, y} = box, style = theme.style;
+    const count = Math.max(12, Math.min(44, Math.floor((right - left) / (style === "led" ? 11 : 8))));
+    const per = levels.length / count, slot = (right - left) / count, gap = Math.max(1, Math.round(slot * .22));
+    const middle = (top + bottom) / 2;
+    const wash = ctx.createLinearGradient(0, top, 0, bottom);
+    wash.addColorStop(0, theme.trace); wash.addColorStop(1, alpha(ctx, theme.trace, .35));
+    for (let i = 0; i < count; i++) {
+      let level = -90;
+      for (let k = Math.floor(i * per); k < Math.floor((i + 1) * per); k++) level = Math.max(level, levels[k]);
+      const x0 = left + i * slot + gap / 2, width = slot - gap, h = bottom - y(level);
+      if (style === "led") {
+        const step = 5, segments = Math.floor(h / step), hotFrom = Math.floor((bottom - y(-12)) / step);
+        for (let s = 0; s < segments; s++) {
+          ctx.fillStyle = s >= hotFrom ? theme.hot : theme.trace;
+          ctx.fillRect(x0, bottom - (s + 1) * step + 1, width, step - 2);
+        }
+      } else if (style === "mirror") {
+        const half = h / 2;
+        const glow = ctx.createLinearGradient(0, middle - half, 0, middle + half);
+        glow.addColorStop(0, alpha(ctx, theme.trace, .25)); glow.addColorStop(.5, theme.trace); glow.addColorStop(1, alpha(ctx, theme.trace, .25));
+        ctx.fillStyle = glow; ctx.fillRect(x0, middle - half, width, Math.max(1, h));
+      } else {
+        ctx.fillStyle = wash; ctx.fillRect(x0, bottom - h, width, h);
+      }
+      if (style === "peaks") {
+        const index = i;
+        peaks[index] = Math.max(level, (peaks[index] ?? -90) - 1.4);
+        ctx.fillStyle = theme.hot; ctx.fillRect(x0, y(peaks[index]) - 3, width, 2);
+      }
+    }
+  }
   function graph(canvas, scopeMode) {
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
@@ -19,23 +67,23 @@
     if (canvas.width !== Math.round(width * scale) || canvas.height !== Math.round(height * scale)) {
       canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
     }
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d"), theme = paint(canvas);
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, width, height);
     const left = 37, right = width - 17, top = 14, bottom = height - 26;
     const x = f => left + (right - left) * Math.log(f / 25) / Math.log(800);
     const y = n => bottom - (bottom - top) * (scopeMode ? (n + 90) / 90 : (n + 12) / 24);
-    ctx.font = "11px 'Segoe UI', sans-serif";
+    ctx.font = "11px " + theme.font;
     ctx.lineWidth = 1;
     for (const db of scopeMode ? [0, -20, -40, -60, -80] : [12, 6, 0, -6, -12]) {
       ctx.beginPath(); ctx.moveTo(left, y(db)); ctx.lineTo(right, y(db));
-      ctx.strokeStyle = !scopeMode && db === 0 ? "#516057" : "#29352f"; ctx.stroke();
-      ctx.textAlign = "right"; ctx.fillStyle = "#98a99e"; ctx.fillText(db > 0 ? "+" + db : db, left - 8, y(db) + 4);
+      ctx.strokeStyle = !scopeMode && db === 0 ? theme.zero : theme.grid; ctx.stroke();
+      ctx.textAlign = "right"; ctx.fillStyle = theme.label; ctx.fillText(db > 0 ? "+" + db : db, left - 8, y(db) + 4);
     }
     const ticks = width < 420 ? [32, 100, 500, 2000, 8000, 16000] : [32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
     for (const f of ticks) {
-      ctx.beginPath(); ctx.moveTo(x(f), top); ctx.lineTo(x(f), bottom); ctx.strokeStyle = "#26332c"; ctx.stroke();
-      ctx.textAlign = "center"; ctx.fillStyle = "#98a99e"; ctx.fillText(hzText(f), x(f), height - 8);
+      ctx.beginPath(); ctx.moveTo(x(f), top); ctx.lineTo(x(f), bottom); ctx.strokeStyle = theme.grid; ctx.stroke();
+      ctx.textAlign = "center"; ctx.fillStyle = theme.label; ctx.fillText(hzText(f), x(f), height - 8);
     }
     function trace(freqs, values, color, fill) {
       ctx.beginPath();
@@ -44,12 +92,16 @@
       if (fill) {
         ctx.lineTo(x(freqs.at(-1)), bottom); ctx.lineTo(x(freqs[0]), bottom); ctx.closePath();
         const wash = ctx.createLinearGradient(0, top, 0, bottom);
-        wash.addColorStop(0, "#79e7b994"); wash.addColorStop(1, "#79e7b90a");
+        wash.addColorStop(0, alpha(ctx, color, .58)); wash.addColorStop(1, alpha(ctx, color, .04));
         ctx.fillStyle = wash; ctx.fill();
       }
     }
-    if (scopeMode) { trace(scopeFrequencies, levels, "#a5edbd", true); return; }
-    trace([25, ...frequencies, 20000], [gains[0], ...gains, gains.at(-1)], "#f2c583");
+    if (scopeMode) {
+      if (theme.style === "line") trace(scopeFrequencies, levels, theme.trace, true);
+      else spectrumBars(ctx, theme, {left, right, top, bottom, y});
+      return;
+    }
+    trace([25, ...frequencies, 20000], [gains[0], ...gains, gains.at(-1)], theme.curve);
     if (model?.calibration.phase === "review") {
       const measured = model.calibration.response;
       if (measured) {
@@ -60,14 +112,14 @@
           if (continuous) ctx.lineTo(px, py); else ctx.moveTo(px, py);
           continuous = true;
         });
-        ctx.strokeStyle = "#90bde9"; ctx.lineWidth = 2; ctx.stroke();
+        ctx.strokeStyle = theme.measured; ctx.lineWidth = 2; ctx.stroke();
       }
-      ctx.setLineDash([5, 4]); trace(frequencies, model.calibration.curve, "#94e7b2"); ctx.setLineDash([]);
+      ctx.setLineDash([5, 4]); trace(frequencies, model.calibration.curve, theme.suggest); ctx.setLineDash([]);
     }
     frequencies.forEach((f, i) => {
       ctx.beginPath(); ctx.arc(x(f), y(gains[i]), i === selected ? 6 : 4, 0, 2 * Math.PI);
-      ctx.fillStyle = i === selected ? "#f4ce95" : "#18221b"; ctx.fill();
-      ctx.strokeStyle = "#f4ce95"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = i === selected ? theme.point : theme.dot; ctx.fill();
+      ctx.strokeStyle = theme.point; ctx.lineWidth = 2; ctx.stroke();
     });
   }
   function drawEQ() {
@@ -106,7 +158,7 @@
     drawEQ();
   }
   async function sync() {
-    if (studio.hidden || document.hidden || locked.open || fetching || writingStudio || drag) return;
+    if (studio.hidden || document.hidden || window.soundDeckIdle || locked.open || fetching || writingStudio || drag) return;
     const before = epoch; fetching = true;
     try {
       const next = await api("/api/studio");
@@ -133,7 +185,7 @@
     } finally { writingStudio = false; renderStudio(); }
   }
   async function scopeTick() {
-    if (studio.hidden || document.hidden || locked.open || scoping) return;
+    if (studio.hidden || document.hidden || window.soundDeckIdle || locked.open || scoping) return;
     scoping = true;
     try {
       const data = await api("/api/spectrum");
@@ -151,7 +203,7 @@
     } finally { scoping = false; }
   }
   function view(name) {
-    for (const pane of ["studio", "mixer", "music"]) {
+    for (const pane of ["studio", "mixer", "music", "widgets", "appearance"]) {
       $("#" + pane).hidden = pane !== name;
       $("#show-" + pane).setAttribute("aria-pressed", pane === name);
     }
@@ -160,7 +212,7 @@
     if (name === "studio") { sync(); scopeTick(); drawEQ(); }
     document.dispatchEvent(new CustomEvent("sounddeck-view", {detail: name}));
   }
-  for (const name of ["studio", "mixer", "music"]) $("#show-" + name).onclick = () => view(name);
+  for (const name of ["studio", "mixer", "music", "widgets", "appearance"]) $("#show-" + name).onclick = () => view(name);
   function point(event) {
     const rect = equalizer.getBoundingClientRect();
     const fraction = (event.clientX - rect.left - 37) / (rect.width - 54);
@@ -203,5 +255,6 @@
   $("#cancel-cal").onclick = () => command("cancel", {}, "#studio-cal-error");
   $("#use-cal").onclick = () => command("use", {}, "#studio-cal-error");
   new ResizeObserver(() => { graph(scope, true); drawEQ(); }).observe(studio);
+  document.addEventListener("sounddeck-theme", () => { peaks.fill(-90); graph(scope, true); drawEQ(); });
   setInterval(sync, 1000); setInterval(scopeTick, 160); view("studio");
 })();

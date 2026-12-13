@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="189" height="46" viewBox="0 0 189 46" role="img" aria-label="INSTALL GUIDE"><title>INSTALL GUIDE</title><defs>
+  <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#393a49"/><stop offset="1" stop-color="#2a2b36"/></linearGradient>
+  <linearGradient id="btn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4b4d60"/><stop offset="1" stop-color="#323340"/></linearGradient>
+  <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5dff8e"/><stop offset="1" stop-color="#14a844"/></linearGradient>
+  <pattern id="stripes" width="4" height="3" patternUnits="userSpaceOnUse"><rect width="4" height="1" fill="#8e94a8"/></pattern>
+  <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#0f2416" stroke-width="1"/></pattern>
+  <filter id="glow" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs><rect x="1" y="1" width="187" height="44" fill="url(#btn)" stroke="#0c0c11" stroke-width="2"/><path d="M3 43V3H186" fill="none" stroke="#7a7c93" stroke-width="2"/><path d="M3 43H186V3" fill="none" stroke="#18181f" stroke-width="2"/><text x="94.5" y="29" text-anchor="middle" font-family="Tahoma, Verdana, 'DejaVu Sans', sans-serif" font-size="15" font-weight="bold" letter-spacing="1.4" fill="#d9dce6">INSTALL GUIDE</text></svg>

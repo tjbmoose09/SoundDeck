@@ -30,7 +30,7 @@
     } catch (err) { if (version === sourceVersion) $("#music-detected").textContent = err.message; }
   }
   async function checkJob() {
-    if (checking || document.hidden || $("#music").hidden) return;
+    if (checking || document.hidden || window.soundDeckIdle || $("#music").hidden) return;
     checking = true;
     try {
       const job = await request("status");
@@ -93,5 +93,5 @@
   };
   document.addEventListener("sounddeck-view", e => { if (e.detail === "music") { sources(); checkJob(); } });
   setInterval(() => { if (pending) checkJob(); }, 850);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("#music").hidden) { sources(); checkJob(); } });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !window.soundDeckIdle && !$("#music").hidden) { sources(); checkJob(); } });
 })();
