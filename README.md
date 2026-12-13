@@ -13,7 +13,7 @@ SoundDeck gives the computer that plays your audio a mixing desk you can use fro
 <a id="whats-new"></a>
 <img src="docs/readme/h-new.svg" width="100%" alt="What's new">
 
-| | |
+| Feature | What it does |
 | --- | --- |
 | 🎛️ **Ten skins** | Restyle the whole deck, from the original Studio look to Bevel 98, Phosphor CRT, Chrome Orb and a pocket-console Handheld. |
 | 🎨 **Appearance tab** | Light, dark or match-system modes, seven accent colours or your own, per-section skins, spectrum styles, and theme codes you can share. |
