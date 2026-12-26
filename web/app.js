@@ -16,17 +16,19 @@ window.chrome?.webview?.addEventListener("message", event => {
 });
 let key = "";
 try { key = localStorage.getItem("sounddeck-key") || ""; } catch {}
-const incoming = new URLSearchParams(location.hash.slice(1)).get("key");
-if (incoming) {
-  key = incoming;
+const fragment = new URLSearchParams(location.hash.slice(1));
+if (fragment.has("pair") || fragment.has("key")) {
+  $("#unlock-key").value = fragment.get("pair") || "";
   history.replaceState(null, "", location.pathname);
 }
-
+// Old shared keys are never exchanged for device credentials.
+if (!key.startsWith("sd2.")) key = "";
 let state = null;
 let writing = false;
 let refreshActive = false;
 let revision = 0;
 let desktop = false;
+let accessKnown = false;
 const channels = {};
 const wheelTargets = new Map();
 const clamp = (volume) => Math.min(100, Math.max(0, Math.round(volume)));
@@ -69,6 +71,7 @@ function drawVolume(ui, value) {
 }
 
 function render() {
+  document.dispatchEvent(new Event("sounddeck-output"));
   for (const [name, ui] of Object.entries(channels)) {
     const data = state?.[name];
     const disabled = writing || data?.volume == null;
@@ -103,6 +106,9 @@ function render() {
 }
 
 function lockBrowser() {
+  ++revision;
+  ++mediaRevision;
+  document.dispatchEvent(new Event("sounddeck-locked"));
   wheelTargets.clear();
   key = "";
   try { localStorage.removeItem("sounddeck-key"); } catch {}
@@ -120,6 +126,7 @@ async function refresh() {
   refreshActive = true;
   const started = revision;
   try {
+    if (!accessKnown) await session();
     const data = await api("/api/state");
     if (started !== revision) return;
     state = data;
@@ -331,7 +338,7 @@ function renderMedia(fallback = "Nothing playing") {
 }
 
 async function refreshMedia() {
-  if (mediaRequest || mediaWriting || locked.open) return;
+  if (mediaRequest || mediaWriting || locked.open || !$("#remote").hidden) return;
   mediaRequest = true;
   const started = mediaRevision;
   try {
@@ -374,81 +381,234 @@ for (const button of mediaButtons) {
 
 async function session() {
   const access = await api("/api/access");
+  accessKnown = true;
   desktop = access.desktop;
-  if (!desktop) {
-    try { localStorage.setItem("sounddeck-key", key); } catch {}
-  }
   $("#pair-button").hidden = !desktop;
   $("#forget-button").hidden = desktop;
 }
 
-$("#pair-button").addEventListener("click", async () => {
-  try {
-    const access = await api("/api/access");
-    const list = $("#pair-links");
-    list.replaceChildren();
-    $("#desktop-key").value = access.key;
-    $("#copy-status").textContent = access.links.length ? "" : "No private network address is available.";
-    for (const link of access.links) {
-      const row = document.createElement("div");
-      row.className = "pair-link";
-      const address = document.createElement("code");
-      address.textContent = new URL(link).origin;
-      const copy = document.createElement("button");
-      copy.type = "button";
-      copy.className = "secondary";
-      copy.textContent = "Copy pairing link";
-      copy.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(link);
-          $("#copy-status").textContent = "Pairing link copied.";
-        } catch {
-          $("#copy-status").textContent = "Open the address on your phone and enter the pairing key below.";
-        }
-      });
-      row.append(address, copy);
-      list.append(row);
-    }
-    $("#pairing").showModal();
-  } catch (error) {
-    message(error.message);
+const pairing = $("#pairing");
+const invitePanel = $("#invite-panel");
+let devicesRevision = 0;
+let deviceRequest = false;
+let deviceSignature = "";
+let displayedCode = "";
+
+function deviceError(text = "") {
+  $("#device-error").hidden = !text;
+  $("#device-error").textContent = text;
+}
+
+function hideCode() {
+  displayedCode = "";
+  $("#desktop-key").value = "";
+  for (const img of $("#pair-links").querySelectorAll("img")) URL.revokeObjectURL(img.src);
+  $("#pair-links").replaceChildren();
+  invitePanel.hidden = true;
+  $("#invite").textContent = "Pair a device";
+  $("#cancel-invite").hidden = true;
+}
+
+function remaining(seconds) {
+  if (invitePanel.hidden) return;
+  if (seconds <= 0) {
+    hideCode();
+    $("#copy-status").textContent = "Code used or expired.";
+    return;
   }
-});
-$("#close-pairing").addEventListener("click", () => $("#pairing").close());
-$("#forget-button").addEventListener("click", lockBrowser);
-locked.addEventListener("cancel", (event) => event.preventDefault());
-$("#unlock-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const errorLabel = $("#pair-error");
-  const submit = $("button", event.currentTarget);
-  submit.disabled = true;
-  key = $("#unlock-key").value.trim();
+  $("#invite-time").textContent = "One browser only · expires in " +
+    Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+function showCode({code, links, images, remaining: seconds}) {
+  hideCode();
+  displayedCode = code;
+  $("#desktop-key").value = code;
+  $("#invite").textContent = "Replace code";
+  $("#copy-status").textContent = links.length ? "Scan with your phone, or open the address and enter the code." :
+    "No private LAN address is available. Check the host network settings.";
+  for (const [i, link] of links.entries()) {
+    const row = document.createElement("div");
+    row.className = "pair-link";
+    const address = document.createElement("code");
+    address.textContent = new URL(link).origin;
+    const copy = document.createElement("button");
+    copy.className = "secondary";
+    copy.textContent = "Copy pairing link";
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(link);
+        $("#copy-status").textContent = "Pairing link copied. Share only with your device.";
+      } catch {
+        $("#copy-status").textContent = "Open the address on your phone and enter the code.";
+      }
+    };
+    const image = document.createElement("img");
+    image.alt = "Scan to pair with " + address.textContent;
+    const png = Uint8Array.from(atob(images[i].split(",")[1]), c => c.charCodeAt(0));
+    image.src = URL.createObjectURL(new Blob([png], {type:"image/png"}));
+    row.append(image, address, copy);
+    $("#pair-links").append(row);
+  }
+  invitePanel.hidden = false;
+  $("#cancel-invite").hidden = false;
+  remaining(seconds);
+}
+
+function showDevices(data) {
+  if (displayedCode && data.code !== displayedCode) {
+    hideCode();
+    $("#copy-status").textContent = "Code used, replaced or expired.";
+  }
+  remaining(data.remaining);
+  if (invitePanel.hidden) {
+    $("#cancel-invite").hidden = !data.code;
+    $("#invite").textContent = data.code ? "Replace code" : "Pair a device";
+    if (data.code) $("#copy-status").textContent = "A pairing code is still valid.";
+    else if ($("#copy-status").textContent === "A pairing code is still valid.") $("#copy-status").textContent = "";
+  }
+  const items = data.devices;
+  $("#revoke-all").hidden = !items.length;
+  $("#device-summary").textContent = items.length ?
+    items.filter(d => d.active).length + " of " + items.length + " active in the last 15 seconds." :
+    "No browsers paired yet.";
+  const signature = JSON.stringify(items.map(({last, ...row}) => row));
+  const list = $("#device-list");
+  const date = stamp => new Date(stamp * 1000).toLocaleString();
+  const activity = $("#activity");
+  $("#connection-history").hidden = !data.activity.length;
+  activity.replaceChildren(...data.activity.map(event => {
+    const li = document.createElement("li");
+    li.textContent = [event.event, event.name, event.address, date(event.stamp)].join(" · ");
+    return li;
+  }));
+  if (signature !== deviceSignature) {
+    deviceSignature = signature;
+    list.replaceChildren();
+    for (const d of items) {
+      const li = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = d.name;
+      const badge = document.createElement("span");
+      badge.className = d.active ? "device-active" : "";
+      badge.textContent = d.active ? "Active" : "Idle";
+      const info = document.createElement("small");
+      info.textContent = d.address + " · Paired " + date(d.paired);
+      const last = document.createElement("small");
+      last.className = "last-seen";
+      const rename = document.createElement("button");
+      rename.className = "secondary";
+      rename.textContent = "Rename";
+      rename.onclick = () => {
+        const next = prompt("Device name (up to 48 characters)", d.name);
+        if (next !== null) manage({action:"rename", id:d.id, name:next});
+      };
+      const revoke = document.createElement("button");
+      revoke.className = "secondary";
+      revoke.textContent = "Remove";
+      revoke.onclick = () => {
+        if (confirm("Remove " + d.name + "? It will need a new code to reconnect.")) {
+          manage({action:"revoke", id:d.id});
+        }
+      };
+      li.append(name, badge, info, last, rename, revoke);
+      list.append(li);
+    }
+  }
+  items.forEach((d, i) => {
+    $(".last-seen", list.children[i]).textContent = "Last seen " + date(d.last);
+  });
+}
+
+async function manage(payload) {
+  if (!desktop || (deviceRequest && !payload)) return;
+  const rev = ++devicesRevision;
+  deviceRequest = true;
+  if (payload) deviceError();
   try {
-    await session();
+    const data = await api("/api/devices", payload);
+    if (rev !== devicesRevision || !pairing.open) return;
+    if (data.links) showCode(data);
+    else showDevices(data);
+  } catch (err) {
+    if (rev === devicesRevision) deviceError(err.message || "Could not refresh paired browsers.");
+  } finally {
+    if (rev === devicesRevision) deviceRequest = false;
+  }
+}
+
+$("#pair-button").onclick = () => {
+  pairing.showModal();
+  deviceError();
+  manage();
+};
+$("#invite").onclick = () => manage({action:"invite"});
+$("#cancel-invite").onclick = () => manage({action:"cancel"});
+$("#clear-history").onclick = () => {
+  if (confirm("Clear recent connection events? Paired browsers will keep their access.")) {
+    manage({action:"clearHistory"});
+  }
+};
+$("#revoke-all").onclick = () => {
+  if (confirm("Disconnect every paired browser and cancel any unused code?")) manage({action:"revokeAll"});
+};
+$("#close-pairing").onclick = () => pairing.close();
+pairing.onclose = () => {
+  hideCode();
+  $("#copy-status").textContent = "";
+};
+setInterval(() => {
+  if (pairing.open && !document.hidden && !window.soundDeckIdle) manage();
+}, 2500);
+
+$("#forget-button").onclick = async () => {
+  if (!confirm("Unpair this browser? You will need a new code to reconnect.")) return;
+  try {
+    await api("/api/unpair", {});
+    lockBrowser();
+  } catch (err) {
+    if (err.status === 401) lockBrowser();
+    else message("Could not unpair. Reconnect or remove this browser from Phone access on the PC.");
+  }
+};
+locked.addEventListener("cancel", event => event.preventDefault());
+$("#device-name").value = /iPhone/i.test(navigator.userAgent) ? "iPhone" :
+  /Android/i.test(navigator.userAgent) ? "Android" : /iPad/i.test(navigator.userAgent) ? "iPad" : "My browser";
+$("#unlock-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const errorLabel = $("#pair-error"), submit = $("button", event.currentTarget);
+  submit.disabled = true;
+  try {
+    const result = await api("/api/pair", {code:$("#unlock-key").value, name:$("#device-name").value});
+    accessKnown = true;
+    key = result.key;
+    try { localStorage.setItem("sounddeck-key", key); }
+    catch { message("Storage is disabled. This browser will need a new code after a reload."); }
+    $("#forget-button").hidden = false;
     locked.close();
     $("#unlock-key").value = "";
     errorLabel.hidden = true;
+    document.dispatchEvent(new Event("sounddeck-paired"));
     await Promise.all([refresh(), refreshMedia()]);
-  } catch (error) {
-    key = "";
-    errorLabel.textContent = error.status === 401 || error.status === 404
-      ? "That pairing key did not match." : "Could not connect to SoundDeck.";
+  } catch (err) {
+    errorLabel.textContent = err.status ? err.message : "Could not connect to SoundDeck.";
     errorLabel.hidden = false;
   } finally {
     submit.disabled = false;
   }
 });
 
+window.addEventListener("storage", event => {
+  if (event.key === "sounddeck-key" && event.newValue !== key && !desktop) location.reload();
+});
+
 render();
 (async function start() {
-  try {
-    await session();
-  } catch {
-    // Refresh handles authorization and reports availability.
-  }
-  await Promise.all([refresh(), refreshMedia()]);
+  await refresh();
+  await refreshMedia();
   setInterval(() => { if (!document.hidden && !window.soundDeckIdle) refresh(); }, 650);
   setInterval(() => { if (!document.hidden && !window.soundDeckIdle) refreshMedia(); }, 1450);
+  document.addEventListener("sounddeck-view", () => refreshMedia());
 })();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !window.soundDeckIdle) {

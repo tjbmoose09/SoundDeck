@@ -1,5 +1,7 @@
 """MPRIS on Linux and the Music application on macOS."""
 import subprocess
+from collections import OrderedDict
+import threading
 import sys
 import re
 import time
@@ -8,21 +10,28 @@ import hashlib
 from functools import lru_cache
 from urllib.parse import parse_qs, urlsplit
 
-_cover = (None, None)
+_covers = OrderedDict()
+_cover_lock = threading.Lock()
 _art_hosts = {"i1.sndcdn.com", "i2.sndcdn.com", "i.ytimg.com", "img.youtube.com",
               "lh3.googleusercontent.com", "lh3.google.com", "i.scdn.co", "image-cdn-ak.spotifycdn.com"}
 
 
 def cover_token(ref):
-    global _cover
     try:
         uri = urlsplit(ref)
         allowed = (uri.scheme == "https" and uri.netloc in _art_hosts and len(ref) < 8192) or (
             ref.startswith(("data:image/png;base64,", "data:image/jpeg;base64,")) and len(ref) < 400000)
     except ValueError:
         allowed = False
-    _cover = (hashlib.sha256(ref.encode()).hexdigest(), ref) if allowed else (None, None)
-    return _cover[0]
+    if not allowed:
+        return None
+    token = hashlib.sha256(ref.encode()).hexdigest()
+    with _cover_lock:
+        _covers[token] = ref
+        _covers.move_to_end(token)
+        if len(_covers) > 24:
+            _covers.popitem(last=False)
+    return token
 
 
 @lru_cache(maxsize=3)
@@ -168,5 +177,23 @@ def change(action, source):
 
 
 def image(token):
-    current, ref = _cover
-    return read_cover(ref) if ref and current == token else None
+    with _cover_lock:
+        ref = _covers.get(token)
+    return read_cover(ref) if ref else None
+
+
+def sessions():
+    if sys.platform == "darwin":
+        item = state()["session"]
+        return {"sessions": [item] if item else []}
+    import mpris_remote
+    return mpris_remote.run()
+
+
+def control(payload):
+    if sys.platform == "darwin":
+        from remote import check_target
+        check_target(payload, state()["session"])
+        return change(payload["action"], payload["source"])
+    import mpris_remote
+    return mpris_remote.run(payload)

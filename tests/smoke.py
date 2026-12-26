@@ -12,6 +12,8 @@ import urllib.request
 
 
 def verify(app):
+    subprocess.run([sys.executable, str(Path(__file__).with_name("remote_pairing.py")), str(app)],
+                   check=True, timeout=45)
     with tempfile.TemporaryDirectory() as folder:
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -48,6 +50,10 @@ def verify(app):
                 assert error.code == 401
             else:
                 raise AssertionError("Protected endpoint accepted missing request header")
+            assert api("/api/devices")["devices"] == []
+            for asset in ["/remote.css", "/remote.js"]:
+                with urllib.request.urlopen(base + asset, timeout=5) as response:
+                    assert response.read() == (app / "web" / asset[1:]).read_bytes()
             state = api("/api/studio")
             gains = [0] * len(state["frequencies"])
             gains[4] = -3
