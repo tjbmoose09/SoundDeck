@@ -121,9 +121,11 @@
   const findDef = id => store.widgets.find(w => w.id === id);
 
   // ---------- Live data, shared by every widget on the page ----------
-  let key = "";
-  try { key = localStorage.getItem("sounddeck-key") || ""; } catch {}
   async function call(path, payload, binary = false) {
+    // The browser may have paired since this script loaded.
+    if (typeof api === "function") return api(path, payload, binary);
+    let key = "";
+    try { key = localStorage.getItem("sounddeck-key") || ""; } catch {}
     const headers = {"X-SoundDeck": "1"};
     if (key) headers["X-SoundDeck-Key"] = key;
     const options = {headers, cache: "no-store", signal: AbortSignal.timeout(4000)};

@@ -1,13 +1,11 @@
 """SoundDeck's local HTTP server."""
 
-import hmac
 import ctypes
 from ctypes import wintypes
 import ipaddress
 import json
 import logging
 import os
-import secrets
 import socket
 import subprocess
 import threading
@@ -17,7 +15,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+import segno
+
 import platform_audio as audio
+from pairing import Pairings
+import remote
 if sys.platform == "win32":
     import media
 else:
@@ -34,22 +36,14 @@ else:
     data_root = Path(os.environ.get("XDG_DATA_HOME", Path.home()/".local/share")) / "sounddeck"
 LOCAL_DATA = Path(os.environ.get("SOUNDDECK_DATA_DIR", data_root))
 LOCAL_DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
-KEY_FILE = LOCAL_DATA / "pairing-key.txt"
-try:
-    with os.fdopen(os.open(KEY_FILE, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w", encoding="ascii") as key_file:
-        key_file.write(secrets.token_urlsafe(24))
-except FileExistsError:
-    pass
-KEY = KEY_FILE.read_text(encoding="ascii").strip()
-if len(KEY) != 32:
-    raise RuntimeError("SoundDeck pairing key must be 32 characters.")
-
 STUDIO = None
 MUSIC = None
 AUDIO_LOCK = threading.RLock()
 LAN = ()
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/remote.js": ("remote.js", "text/javascript; charset=utf-8"),
+    "/remote.css": ("remote.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
     "/studio.css": ("studio.css", "text/css; charset=utf-8"),
@@ -175,14 +169,26 @@ class Request(BaseHTTPRequestHandler):
             str(interface.ip) == local and peer in interface.network for interface in LAN
         )
 
-    def authorized(self):
+    def same_origin(self):
         if self.headers.get("X-SoundDeck") != "1":
             return False
         origin = self.headers.get("Origin")
         if origin and origin != f"http://{self.headers.get('Host')}":
             return False
-        key = self.headers.get("X-SoundDeck-Key", "").encode("utf-8")
-        return self.is_local or hmac.compare_digest(key, KEY.encode("ascii"))
+        return True
+
+    def authorized(self):
+        if not self.same_origin():
+            return False
+        if self.is_local:
+            return True
+        self.device = self.server.pairings.authenticate(
+            self.headers.get("X-SoundDeck-Key", ""), self.client_address[0])
+        return self.device is not None
+
+    def device_list(self):
+        pairs = self.server.pairings
+        return self.json(200, {"devices": pairs.devices(), "activity": pairs.activity(), **pairs.pending()})
 
     def do_GET(self):
         if not self.allowed_host():
@@ -192,16 +198,27 @@ class Request(BaseHTTPRequestHandler):
             return self.reply(200, (WEB / filename).read_bytes(), content_type)
         if self.path == "/api/access":
             if not self.authorized():
-                return self.json(401, {"error": "Enter your pairing key."})
-            links = [f"http://{item.ip}:{PORT}/#key={KEY}" for item in LAN] if self.is_local else []
-            return self.json(200, {"desktop": self.is_local, "links": links, "key": KEY if self.is_local else None})
+                return self.json(401, {"error": "Pair this browser again."})
+            return self.json(200, {"desktop": self.is_local})
+        if self.path == "/api/devices":
+            if not self.is_local or not self.same_origin():
+                return self.json(403, {"error": "Manage devices on the host computer."})
+            return self.device_list()
+        if self.path == "/api/remote":
+            if not self.authorized():
+                return self.json(401, {"error": "Pair this browser again."})
+            try:
+                return self.json(200, media.sessions())
+            except (OSError, RuntimeError, ValueError):
+                logging.warning("Cannot list media players", exc_info=True)
+                return self.json(503, {"error": "Media players are temporarily unavailable."})
         if self.path in ("/api/studio", "/api/spectrum"):
             if not self.authorized():
-                return self.json(401, {"error": "Enter your pairing key."})
+                return self.json(401, {"error": "Pair this browser again."})
             return self.json(200, STUDIO.state() if self.path == "/api/studio" else STUDIO.spectrum())
         if self.path == "/api/state":
             if not self.authorized():
-                return self.json(401, {"error": "Enter your pairing key."})
+                return self.json(401, {"error": "Pair this browser again."})
             try:
                 with AUDIO_LOCK, audio.audio_session() as enumerator:
                     state = audio.read_state(enumerator, STUDIO.output)
@@ -211,7 +228,7 @@ class Request(BaseHTTPRequestHandler):
                 return self.json(503, {"error": "System audio is temporarily unavailable."})
         if self.path == "/api/media" or self.path.startswith("/api/artwork/"):
             if not self.authorized():
-                return self.json(401, {"error": "Enter your pairing key."})
+                return self.json(401, {"error": "Pair this browser again."})
             try:
                 if self.path == "/api/media":
                     return self.json(200, media.state())
@@ -226,9 +243,12 @@ class Request(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed_host():
             return self.json(403, {"error": "SoundDeck is available on the PC and its private LAN."})
-        if not self.authorized():
-            return self.json(401, {"error": "Enter your pairing key."})
-        if self.path not in ("/api/change", "/api/media", "/api/studio", "/api/music"):
+        if self.path == "/api/devices" and not self.is_local:
+            return self.json(403, {"error": "Manage devices on the host computer."})
+        if not (self.same_origin() if self.path == "/api/pair" else self.authorized()):
+            return self.json(401, {"error": "Pair this browser again."})
+        if self.path not in ("/api/change", "/api/media", "/api/studio", "/api/music",
+                             "/api/pair", "/api/devices", "/api/unpair", "/api/remote"):
             return self.json(404, {"error": "Page not found."})
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -237,6 +257,33 @@ class Request(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(size))
             if not isinstance(payload, dict):
                 raise ValueError("Invalid request.")
+            pairs = self.server.pairings
+            if self.path == "/api/pair":
+                if self.is_local:
+                    raise ValueError("Open the link on your phone.")
+                key = pairs.exchange(payload.get("code"), payload.get("name"), self.client_address[0])
+                if not key:
+                    return self.json(401, {"error": "This code is invalid, expired or already used."})
+                return self.json(200, {"key": key})
+            if self.path == "/api/unpair":
+                if self.is_local:
+                    raise ValueError("Use Phone access on this computer.")
+                pairs.manage("revoke", self.device)
+                return self.json(200, {"ok": True})
+            if self.path == "/api/devices":
+                action = payload.get("action")
+                if action == "invite":
+                    code = pairs.issue()
+                    links = [f"http://{item.ip}:{PORT}/#pair={code}" for item in LAN]
+                    images = [segno.make_qr(link, error="m").png_data_uri(scale=5) for link in links]
+                    return self.json(200, {"code": code, "links": links, "images": images,
+                                           "remaining": pairs.TTL})
+                pairs.manage(action, payload.get("id"), payload.get("name"))
+                return self.device_list()
+            if self.path == "/api/remote":
+                remote.validate(payload)
+                media.control(payload)
+                return self.json(200, {"ok": True})
             if self.path == "/api/music":
                 action = payload.get("action")
                 if action == "sources":
@@ -276,7 +323,7 @@ class Request(BaseHTTPRequestHandler):
             return self.json(400, {"error": str(error)})
         except (TimeoutError, OSError, RuntimeError):
             logging.exception("Could not apply %s", self.path)
-            target = "music" if self.path == "/api/music" else "media" if self.path == "/api/media" else "audio"
+            target = "music" if self.path == "/api/music" else "media" if self.path in ("/api/media", "/api/remote") else "audio"
             return self.json(503, {"error": f"The system could not apply the {target} change."})
         self.json(200, state)
 
@@ -287,6 +334,7 @@ class Server(ThreadingHTTPServer):
         if sys.platform == "win32":
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
+        self.pairings = Pairings(LOCAL_DATA)
         # WinRT uses Windows spawn. Load DSP libraries only in the serving process.
         if STUDIO is None:
             from studio import Studio
@@ -295,6 +343,12 @@ class Server(ThreadingHTTPServer):
         if MUSIC is None:
             from music import Music
             MUSIC = Music(LOCAL_DATA)
+
+    def server_close(self):
+        super().server_close()
+        if hasattr(self, "pairings"):
+            self.pairings.close()
+            del self.pairings
 
     allow_reuse_address = False
     request_queue_size = 32

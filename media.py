@@ -1,20 +1,28 @@
-"""Read and control the current Windows system media session."""
+"""Read and control Windows system media sessions."""
 
 import asyncio
+from collections import OrderedDict
+from datetime import datetime
 import hashlib
 import logging
+import math
 import multiprocessing
 from pathlib import Path
 import re
+import secrets
 import sys
 import threading
 import time
 
+from remote import check_target, track_key
+
+
 def load_windows_media():
-    global Manager, Status, MediaPlaybackType, DataReader
+    global Manager, Status, MediaPlaybackType, DataReader, Repeat, identity
     import winrt.windows.foundation
     import winrt.windows.foundation.collections
-    from winrt.windows.media import MediaPlaybackType
+    from winrt.windows.media import MediaPlaybackType, MediaPlaybackAutoRepeatMode as Repeat
+    from winrt.runtime.interop import interface_pointer as identity
     from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
     from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status
     from winrt.windows.storage.streams import DataReader
@@ -152,11 +160,14 @@ async def snapshot():
     }}
 
 
-async def transport(action, source):
-    session = await current_session()
+async def transport(action, source, session=None):
+    if session is None:
+        session = await current_session()
     if session is None or session.source_app_user_model_id != source:
         raise ValueError("The active player changed. Try again.")
     info = session.get_playback_info()
+    if info is None or info.playback_status == Status.CLOSED:
+        raise ValueError("That player closed. Select an open player.")
     controls = info.controls
     if action == "playPause":
         if info.playback_status == Status.PLAYING and controls.is_pause_enabled:
@@ -171,6 +182,144 @@ async def transport(action, source):
         accepted = controls.is_next_enabled and await session.try_skip_next_async()
     if not accepted:
         raise ValueError("The active player did not accept that control.")
+
+
+# These references stay in the media worker's apartment. Holding the old session
+# until enumeration finishes also prevents a new object reusing its COM address.
+_remote_manager = None
+_open = {}
+_covers = OrderedDict()
+
+
+async def live_players():
+    global _remote_manager, _open
+    if _remote_manager is None:
+        _remote_manager = await Manager.request_async()
+    try:
+        players = _remote_manager.get_sessions()
+    except (RuntimeError, OSError):
+        _remote_manager = None
+        raise
+    previous = {identity(s): token for token, s in _open.items()}
+    _open = {previous.get(identity(s)) or secrets.token_hex(12): s for s in players}
+    return _open
+
+
+async def remote_art(track, thumbnail):
+    cached = _covers.get(track)
+    if cached and cached[0] > time.monotonic():
+        _covers.move_to_end(track)
+        return cached[1]
+    try:
+        image = await asyncio.wait_for(read_artwork(thumbnail), .65)
+    except (OSError, RuntimeError, TimeoutError):
+        image = None
+    token = hashlib.blake2s(image[0]).hexdigest() if image else None
+    _covers[track] = (time.monotonic() + (20 if image else 5), token, image)
+    if len(_covers) > 12:
+        _covers.popitem(last=False)
+    return token
+
+
+def lookup_art(token):
+    if token == artwork_token:
+        return artwork
+    return next((data for _, key, data in _covers.values() if token == key), None)
+
+
+def timeline(session, playing, rate):
+    try:
+        t = session.get_timeline_properties()
+        if t is not None:
+            start = t.start_time.total_seconds()
+            length = max(0, t.end_time.total_seconds() - start)
+            pos = t.position.total_seconds() - start
+            updated = t.last_updated_time
+            if playing and updated.year > 1970:
+                pos += max(0, (datetime.now(updated.tzinfo) - updated).total_seconds()) * rate
+            lo = max(0, t.min_seek_time.total_seconds() - start)
+            hi = min(length, t.max_seek_time.total_seconds() - start)
+            return start, length, max(0, min(pos, length)), lo, hi if hi > lo else length
+    except (OSError, RuntimeError, OverflowError, ValueError):
+        pass
+    return 0, 0, 0, 0, 0
+
+
+async def describe(token, session, include_art=True):
+    info = session.get_playback_info()
+    if info is None or info.playback_status == Status.CLOSED:
+        return None, 0
+    source = session.source_app_user_model_id
+    playing = info.playback_status == Status.PLAYING
+    c = info.controls
+    rate = info.playback_rate or 1
+    if not math.isfinite(rate):
+        rate = 1
+    start, duration, position, lo, hi = timeline(session, playing, rate)
+    try:
+        props = await asyncio.wait_for(session.try_get_media_properties_async(), .85)
+    except (TimeoutError, OSError, RuntimeError):
+        props = None
+    title = (props.title if props else "") or "Untitled media"
+    artist = props.artist if props else ""
+    album = props.album_title if props else ""
+    track = track_key(token, title, artist, album, duration)
+    cover = await remote_art(track, props.thumbnail) if include_art and props and props.thumbnail else None
+    repeat = {Repeat.NONE: "off", Repeat.TRACK: "one", Repeat.LIST: "all"}.get(info.auto_repeat_mode)
+    return {
+        "source": token, "app": source_name(source),
+        "title": title, "artist": artist, "album": album,
+        "subtitle": props.subtitle if props else "", "artwork": cover,
+        "kind": classify(props, info.playback_type, source) if props else "media",
+        "track": track, "playing": playing, "status": info.playback_status.name.capitalize(),
+        "duration": duration, "position": position, "minSeek": lo, "maxSeek": hi,
+        "rate": rate, "shuffle": info.is_shuffle_active, "repeat": repeat,
+        "controls": {
+            "playPause": c.is_play_pause_toggle_enabled or (c.is_pause_enabled if playing else c.is_play_enabled),
+            "previous": c.is_previous_enabled, "next": c.is_next_enabled, "stop": c.is_stop_enabled,
+            "seek": c.is_playback_position_enabled and hi > lo and props is not None,
+            "shuffle": c.is_shuffle_enabled and info.is_shuffle_active is not None,
+            "repeat": c.is_repeat_enabled and repeat is not None,
+            "rate": c.is_playback_rate_enabled,
+            "fastForward": c.is_fast_forward_enabled, "rewind": c.is_rewind_enabled,
+        }
+    }, start
+
+
+async def list_players():
+    players = await live_players()
+    rows = await asyncio.gather(*(describe(k, s) for k, s in players.items()), return_exceptions=True)
+    return {"sessions": [r[0] for r in rows if isinstance(r, tuple) and r[0]],
+            "partial": any(isinstance(r, Exception) for r in rows)}
+
+
+async def send_remote(payload):
+    token = payload["source"]
+    session = (await live_players()).get(token)
+    if session is None:
+        raise ValueError("That player closed. Select an open player.")
+    item, start = await describe(token, session, include_art=False)
+    check_target(payload, item)
+    action, value = payload["action"], payload.get("value")
+    if action in ("previous", "next", "playPause"):
+        return await transport(action, session.source_app_user_model_id, session)
+    if action == "seek":
+        accepted = await session.try_change_playback_position_async(round((value + start) * 10_000_000))
+    elif action == "rate":
+        accepted = await session.try_change_playback_rate_async(float(value))
+    elif action == "shuffle":
+        accepted = await session.try_change_shuffle_active_async(value)
+    elif action == "repeat":
+        modes = {"off": Repeat.NONE, "one": Repeat.TRACK, "all": Repeat.LIST}
+        accepted = await session.try_change_auto_repeat_mode_async(modes[value])
+    elif action == "stop":
+        accepted = await session.try_stop_async()
+    elif action == "rewind":
+        accepted = await session.try_rewind_async()
+    else:
+        accepted = await session.try_fast_forward_async()
+    if not accepted:
+        raise ValueError("The selected player declined that control.")
 
 
 def worker(connection):
@@ -189,7 +338,11 @@ def worker(connection):
                         if command == "state":
                             result = runner.run(asyncio.wait_for(snapshot(), timeout=3))
                         elif command == "image":
-                            result = artwork if args[0] == artwork_token else None
+                            result = lookup_art(args[0])
+                        elif command == "sessions":
+                            result = runner.run(asyncio.wait_for(list_players(), timeout=3))
+                        elif command == "control":
+                            result = runner.run(asyncio.wait_for(send_remote(*args), timeout=3))
                         else:
                             result = runner.run(asyncio.wait_for(transport(*args), timeout=3))
                         connection.send(("ok", result))
@@ -244,6 +397,8 @@ def call_worker(command, *args):
         if status == "missing":
             if command == "state":
                 return {"session": None, "unavailable": True}
+            if command == "sessions":
+                return {"sessions": [], "unavailable": True}
             raise ValueError("Windows media controls are unavailable.")
         if status == "invalid":
             raise ValueError(value)
@@ -262,3 +417,11 @@ def image(token):
 
 def change(action, source):
     call_worker("change", action, source)
+
+
+def sessions():
+    return call_worker("sessions")
+
+
+def control(payload):
+    call_worker("control", payload)

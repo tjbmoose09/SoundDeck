@@ -28,6 +28,7 @@
   const SECTIONS = [
     {id: "header", name: "Header & tabs", note: "Brand, status and the view switcher"},
     {id: "studio", name: "Sound studio", note: "Spectrum, EQ, profiles and calibration"},
+    {id: "remote", name: "Remote", note: "Player tabs, transport and PC volume"},
     {id: "mixer", name: "Mixer & media", note: "Now playing, volume dials and devices"},
     {id: "music", name: "Music", note: "Search, results and the player card"},
     {id: "widgets", name: "Widgets", note: "Desk, builder and gallery (widgets can wear their own skin too)"},

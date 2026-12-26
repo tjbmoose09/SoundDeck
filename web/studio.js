@@ -202,8 +202,9 @@
       $(".scope-indicator").classList.remove("live"); $("#peak-label").textContent = "Peak — dBFS";
     } finally { scoping = false; }
   }
+  const panes = ["studio", "remote", "mixer", "music", "widgets", "appearance"];
   function view(name) {
-    for (const pane of ["studio", "mixer", "music", "widgets", "appearance"]) {
+    for (const pane of panes) {
       $("#" + pane).hidden = pane !== name;
       $("#show-" + pane).setAttribute("aria-pressed", pane === name);
     }
@@ -212,7 +213,7 @@
     if (name === "studio") { sync(); scopeTick(); drawEQ(); }
     document.dispatchEvent(new CustomEvent("sounddeck-view", {detail: name}));
   }
-  for (const name of ["studio", "mixer", "music", "widgets", "appearance"]) $("#show-" + name).onclick = () => view(name);
+  for (const name of panes) $("#show-" + name).onclick = () => view(name);
   function point(event) {
     const rect = equalizer.getBoundingClientRect();
     const fraction = (event.clientX - rect.left - 37) / (rect.width - 54);
@@ -256,5 +257,5 @@
   $("#use-cal").onclick = () => command("use", {}, "#studio-cal-error");
   new ResizeObserver(() => { graph(scope, true); drawEQ(); }).observe(studio);
   document.addEventListener("sounddeck-theme", () => { peaks.fill(-90); graph(scope, true); drawEQ(); });
-  setInterval(sync, 1000); setInterval(scopeTick, 160); view("studio");
+  setInterval(sync, 1000); setInterval(scopeTick, 160); view(["127.0.0.1", "localhost"].includes(location.hostname) ? "studio" : "remote");
 })();

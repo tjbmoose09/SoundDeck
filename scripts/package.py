@@ -6,8 +6,8 @@ import tarfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-COMMON = """README.md requirements.txt dsp.py streams.py studio.py platform_audio.py music.py youtube_video.py server.py""".split()
-LINUX = """open_deck.py install.sh scripts/install_unix.py unix_streams.py unix_media.py linux_audio.py""".split()
+COMMON = """README.md requirements.txt dsp.py streams.py studio.py platform_audio.py music.py youtube_video.py server.py pairing.py remote.py""".split()
+LINUX = """open_deck.py install.sh scripts/install_unix.py unix_streams.py unix_media.py linux_audio.py mpris_remote.py""".split()
 WINDOWS = """audio.py media.py launch.pyw SoundDeck.ico Install-Windows.ps1 Install-Startup.ps1""".split()
 
 

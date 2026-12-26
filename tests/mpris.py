@@ -47,6 +47,8 @@ def serve():
 
 
 def verify(app):
+    subprocess.run([sys.executable, str(Path(__file__).with_name("remote_mpris.py")), str(app)],
+                   check=True, timeout=45)
     sys.path.insert(0, str(Path(app).resolve()))
     import unix_media
     from music import Music

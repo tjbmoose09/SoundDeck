@@ -13,8 +13,10 @@
   <link rel="stylesheet" href="/studio.css">
   <link rel="stylesheet" href="/music.css">
   <link rel="stylesheet" href="/widgets.css">
+  <link rel="stylesheet" href="/remote.css">
   <script src="/theme.js"></script>
   <script defer src="/app.js"></script>
+  <script defer src="/remote.js"></script>
   <script defer src="/studio.js"></script>
   <script defer src="/music.js"></script>
   <script defer src="/widgets.js"></script>
@@ -36,6 +38,7 @@
     <p id="notice" class="notice" role="status" hidden></p>
     <nav class="deck-nav" aria-label="SoundDeck views" data-section="header">
       <button type="button" id="show-studio" aria-pressed="true" aria-controls="studio">Sound studio</button>
+      <button type="button" id="show-remote" aria-pressed="false" aria-controls="remote">Remote</button>
       <button type="button" id="show-mixer" aria-pressed="false" aria-controls="mixer">Mixer &amp; media</button>
       <button type="button" id="show-music" aria-pressed="false" aria-controls="music">Music</button>
       <button type="button" id="show-widgets" aria-pressed="false" aria-controls="widgets">Widgets</button>
@@ -77,9 +80,66 @@
         </section>
       </div>
     </section>
+    <section id="remote" hidden aria-label="Smart remote" data-section="remote">
+      <div class="studio-card remote-player">
+        <div class="instrument-head">
+          <div><h2>Smart remote</h2><p id="remote-count">Finding players…</p></div>
+          <button type="button" id="remote-refresh" class="secondary">Refresh</button>
+        </div>
+        <div id="remote-tabs" role="group" aria-label="Open players"></div>
+        <p id="remote-empty" role="status">Looking for media on this computer…</p>
+        <div id="remote-track" hidden>
+          <div class="remote-meta">
+            <div class="remote-sleeve" aria-hidden="true">
+              <span>♫</span><img id="remote-art" alt="" hidden>
+            </div>
+            <div>
+              <p id="remote-status"></p>
+              <h3 id="remote-title" dir="auto"></h3>
+              <p id="remote-credit" dir="auto"></p>
+            </div>
+          </div>
+          <div id="remote-timeline">
+            <input type="range" id="remote-seek" aria-label="Playback position" min="0" max="1" step="0.1" disabled>
+            <div class="remote-between"><span id="remote-time"></span><span id="remote-duration"></span></div>
+          </div>
+          <div class="remote-transport" role="group" aria-label="Selected player controls">
+            <button class="transport" data-command="previous" aria-label="Previous track"><i class="previous"></i></button>
+            <button class="transport remote-skip" data-step="-10" aria-label="Back 10 seconds">−10</button>
+            <button class="transport play-toggle" data-command="playPause" aria-label="Play"><i class="play"></i></button>
+            <button class="transport remote-skip" data-step="10" aria-label="Forward 10 seconds">+10</button>
+            <button class="transport" data-command="next" aria-label="Next track"><i class="next"></i></button>
+          </div>
+          <div class="remote-extras">
+            <button class="secondary" data-command="stop">Stop</button>
+            <button class="secondary" data-command="shuffle" aria-pressed="false">Shuffle</button>
+            <button class="secondary" data-command="repeat">Repeat</button>
+            <button class="secondary" data-command="rewind">Rewind</button>
+            <button class="secondary" data-command="fastForward">Fast forward</button>
+            <label class="remote-rate">Speed <select aria-label="Playback speed" id="remote-rate"></select></label>
+          </div>
+        </div>
+        <p id="remote-error" role="status" hidden></p>
+      </div>
+      <div class="remote-side">
+        <div class="studio-card">
+          <div class="instrument-head"><div><h2>PC volume</h2><p id="remote-output">Checking output…</p></div>
+            <button type="button" class="mute" id="remote-mute" disabled>Mute</button></div>
+          <div class="remote-level">
+            <button class="secondary" id="remote-down" aria-label="Lower PC volume by 5" disabled>−</button>
+            <label><span class="label">All apps <output id="remote-value">—</output></span>
+              <input type="range" id="remote-volume" min="0" max="100" aria-label="PC volume" disabled></label>
+            <button class="secondary" id="remote-up" aria-label="Raise PC volume by 5" disabled>+</button>
+          </div>
+        </div>
+        <button class="secondary remote-link" id="remote-search">Find music &amp; videos <span aria-hidden="true">→</span></button>
+        <button class="secondary remote-link" id="remote-mixer">Mixer &amp; audio devices <span aria-hidden="true">→</span></button>
+      </div>
+    </section>
     <section id="music" hidden aria-label="Music library" data-section="music">
       <div class="studio-card music-card">
-        <div class="instrument-head"><div><h2>Music &amp; video search</h2><p>Play a result or a YouTube link in this PC’s browser.</p></div></div>
+        <div class="instrument-head"><div><h2>Music &amp; video search</h2><p>Play a result or a YouTube link in this PC’s browser.</p></div>
+          <button class="secondary" type="button" id="music-remote">Remote</button></div>
         <form id="music-form" role="search">
           <label class="field">Search or paste a YouTube link<input id="music-query" type="search" placeholder="Song, artist, video title or YouTube URL" required maxlength="2048" autocomplete="off" enterkeyhint="search"></label>
           <label class="field">Source<select id="music-source"><option value="auto">Auto · open players</option><option value="youtube">YouTube Music</option><option value="video">YouTube</option><option value="soundcloud">SoundCloud</option><option value="index">Local index</option></select></label>
@@ -164,16 +224,33 @@
 
   <dialog id="pairing">
     <div class="dialog-head"><h2>Phone access</h2><button class="secondary" type="button" id="close-pairing">Close</button></div>
-    <p>Connect your phone to the same network as this PC. Open the pairing link on your phone, then bookmark SoundDeck for next time.</p>
+    <p>Use a trusted private network. Each browser gets its own access. The connection uses HTTP.</p>
+    <button type="button" class="primary" id="invite">Pair a device</button>
+    <div id="invite-panel" hidden>
     <div id="pair-links"></div>
-    <label class="selector" id="desktop-key-row"><span class="label">Pairing key</span><input id="desktop-key" readonly></label>
+    <label class="selector" id="desktop-key-row"><span class="label">Single-use code</span><input id="desktop-key" readonly></label>
+    <p id="invite-time"></p>
+    </div>
+    <button class="secondary" id="cancel-invite" hidden>Cancel code</button>
     <p id="copy-status" role="status"></p>
+    <div class="dialog-head device-heading"><h3>Paired browsers</h3>
+      <button class="secondary" id="revoke-all" hidden>Remove all</button></div>
+    <p id="device-summary">Checking connections…</p>
+    <ul id="device-list"></ul>
+    <details id="connection-history">
+      <summary>Recent connections</summary>
+      <p>Last 25 events on this PC. A browser can reconnect when it wakes up.</p>
+      <ol id="activity"></ol>
+      <button class="secondary" id="clear-history">Clear history</button>
+    </details>
+    <p id="device-error" role="status" hidden></p>
   </dialog>
   <dialog id="locked">
     <h2>Pair this browser</h2>
-    <p>Open SoundDeck on the PC and choose <strong>Phone access</strong> to get the pairing key.</p>
+    <p>Open SoundDeck on the PC and choose <strong>Phone access</strong> and then <strong>Pair a device</strong>. Enter the single-use code. Older shared keys have expired.</p>
     <form id="unlock-form">
-      <label class="selector"><span class="label">Pairing key</span><input id="unlock-key" type="password" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="selector"><span class="label">Device name</span><input id="device-name" required maxlength="48" placeholder="Living room phone" autocomplete="off"></label>
+      <label class="selector"><span class="label">Pairing code</span><input id="unlock-key" type="password" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <button class="primary" type="submit">Pair browser</button>
       <p id="pair-error" role="status" hidden></p>
     </form>
